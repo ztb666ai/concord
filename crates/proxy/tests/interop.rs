@@ -1382,23 +1382,49 @@ async fn udp_round_trip(
             .await
             .map_err(|_| "send timed out".to_string())?
             .map_err(|err| format!("send: {err}"))?;
-            let (got, from) = tokio::time::timeout(Duration::from_secs(10), recv_packet(&*session))
-                .await
-                .map_err(|_| format!("no udp answer from {target}"))?
-                .map_err(|err| format!("recv: {err}"))?;
-            if got.as_slice() != data {
-                let at = got.as_slice().iter().zip(&data).position(|(a, b)| a != b);
-                return Err(format!(
-                    "udp payload from {from:?} differs: got {} bytes, wanted {}, first difference at {at:?}: {:?} vs {:?}",
-                    got.len(),
-                    data.len(),
-                    at.and_then(|i| got.as_slice().get(i..i + 8)),
-                    at.and_then(|i| data.get(i..i + 8)),
-                ));
-            }
+            udp_expect(&*session, &data, target).await?;
         }
     }
     Ok(())
+}
+
+/// Waits for the echo of `data` on `session`. A datagram that is not the echo belongs to some
+/// other flow: the peer's UDP socket accepts anything that reaches its port, and a late
+/// retransmission from an earlier listener can land on a new flow's ephemeral port.
+async fn udp_expect(
+    session: &dyn PacketSession,
+    data: &[u8],
+    target: &SocketAddr,
+) -> Result<(), String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut stray: Option<(Address, PacketBuf)> = None;
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        let Ok(answer) = tokio::time::timeout(left, recv_packet(session)).await else {
+            break;
+        };
+        let (got, from) = answer.map_err(|err| format!("recv: {err}"))?;
+        if got.as_slice() == data {
+            return Ok(());
+        }
+        stray = Some((from, got));
+    }
+    match stray {
+        Some((from, got)) => {
+            let at = got.as_slice().iter().zip(data).position(|(a, b)| a != b);
+            Err(format!(
+                "no udp answer from {target}, only a stray datagram from {from:?}: got {} bytes, wanted {}, first difference at {at:?}: {:?} vs {:?}",
+                got.len(),
+                data.len(),
+                at.and_then(|i| got.as_slice().get(i..i + 8)),
+                at.and_then(|i| data.get(i..i + 8)),
+            ))
+        }
+        None => Err(format!("no udp answer from {target}")),
+    }
 }
 
 #[tokio::test]
