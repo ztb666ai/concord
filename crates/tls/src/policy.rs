@@ -22,10 +22,17 @@ const BROWSER_NAMES: [&str; 10] = [
 ];
 
 /// The aws-lc provider with X25519MLKEM768 first, as Go's client offers it.
+///
+/// AES-GCM 的 TLS 1.3 套件的 QUIC 载荷密钥先过 `sec_quic`：设备在时走
+/// `/dev/zx279133-sec`，设备不在时同一路径落回 aws-lc-rs，密文一致。
 pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     static PROVIDER: OnceLock<Arc<rustls::crypto::CryptoProvider>> = OnceLock::new();
     PROVIDER
-        .get_or_init(|| Arc::new(prefer_hybrid(rustls_aws_lc::default_provider())))
+        .get_or_init(|| {
+            Arc::new(prefer_hybrid(crate::sec_quic::wrap_provider(
+                rustls_aws_lc::default_provider(),
+            )))
+        })
         .clone()
 }
 

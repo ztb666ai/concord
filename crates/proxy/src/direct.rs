@@ -61,6 +61,8 @@ impl Outbound for Direct {
         let stream = dial_tcp(&direct, dst, self.info.ip_version, &self.opts(cx)).await?;
         if let Ok(peer) = stream.peer_addr() {
             cx.reach(peer.ip());
+            // 这个目标已经证明能直连：让 prism 的 nft 集合记住它，后续连接不再进 TUN。
+            crate::direct_offload::note(peer.ip());
         }
         cx.mark(ConnStep::Connected);
         Ok(match &self.loopback {

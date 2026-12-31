@@ -1,0 +1,24 @@
+[package]
+name = "concord-sec"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+description = "ZTE ZX279133/ZX279132 BTTL SEC hardware AES-GCM for Concord QUIC packet protection"
+
+# 只给 concord-tls 的 QUIC 加密路径用：AES-GCM 走 /dev/zx279133-sec，
+# 拿不到设备（普通主机 / CI）时同一个 API 落到 aws-lc-rs 软件实现。
+[dependencies]
+aws-lc-rs = { version = "1.20", default-features = false, features = [
+    "alloc",
+    "aws-lc-sys",
+    "prebuilt-nasm",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[features]
+default = []
+# 打开后才编出 `/dev/zx279133-sec` 的 ioctl / arena 路径（仅 linux/aarch64）。
+hardware = []

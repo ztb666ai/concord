@@ -1693,6 +1693,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "concord-sec"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "libc",
+]
+
+[[package]]
 name = "concord-tailscale"
 version = "0.1.1"
 dependencies = [
@@ -1761,6 +1769,7 @@ dependencies = [
  "bytes",
  "concord-common",
  "concord-platform",
+ "concord-sec",
  "concord-test-support",
  "flate2",
  "h2",

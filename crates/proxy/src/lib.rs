@@ -14,6 +14,7 @@ mod connect_ip;
 mod ctx;
 mod dgram;
 mod direct;
+mod direct_offload;
 mod dns;
 mod easytier;
 mod gost_relay;

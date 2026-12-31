@@ -218,7 +218,8 @@ pub(super) struct JlsClient {
 
 impl JlsClient {
     pub(super) fn new(user: JlsAuth, alpn: &[String]) -> Result<Self, String> {
-        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+        // 用 concord-tls 的 provider：AES-GCM 的 QUIC 载荷密钥才会走 SEC。
+        let mut provider = (*concord_tls::provider()).clone();
         provider.kx_groups = vec![&SCRIPTED_X25519];
         provider.secure_random = &SCRIPTED;
         let schemes = provider

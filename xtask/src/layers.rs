@@ -56,10 +56,12 @@ const LAYERS: &[(&str, Opt, &[&str])] = &[
         Opt::Speed,
         &["concord-common", "concord-platform"],
     ),
+    // SEC 硬件 AES-GCM：只被 concord-tls 的 QUIC 载荷路径用到，不依赖任何工作区 crate。
+    ("concord-sec", Opt::Inherit, &[]),
     (
         "concord-tls",
         Opt::Speed,
-        &["concord-common", "concord-platform"],
+        &["concord-common", "concord-platform", "concord-sec"],
     ),
     (
         "concord-transport",

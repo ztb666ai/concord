@@ -17,6 +17,7 @@ mod reality;
 mod record;
 mod record_io;
 mod rustls_backend;
+mod sec_quic;
 pub mod server;
 mod tls13;
 mod trust;

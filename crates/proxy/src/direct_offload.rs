@@ -1,0 +1,219 @@
+//! 动态直连卸载（P3）：把已经由 DIRECT 出站连通过的 IP 学进 prism 的 nft 集合
+//! `inet prism @dynamic_direct_v4` / `@dynamic_direct_v6`。
+//!
+//! 与 `mihomo-zte` 的 `zxsec_direct_offload.go` 是同一个思路的简化版：
+//! 目标 IP 既然已经证明可以直连，后续到它的连接就不必再过 TUN、交给 Concord 解密——
+//! nft 的 `ip daddr @dynamic_direct_v4 return` 会把它们放回内核直连路径，
+//! 走 flowtable / NPU 的硬件转发。mihomo-zte 还会把这些 IP 写进 NPU 的
+//! `tun_direct_ht`；这里只做 nft 那一半，效果是「整条连接不进 TUN」，
+//! 比「进了 TUN 再由 NPU 命中直连表」更省。
+//!
+//! # 约定
+//!
+//! - 只有在 `nft list table inet prism` 成功（路由器上 prism 正在跑）时才启动，
+//!   其余机器（开发机、CI）第一次 [`note`] 就安静退出；
+//! - `PRISM_NO_HW_SEC=1`（prism 关闭 NPU 硬件加速）时不做；
+//! - 批量提交：一次 `nft -f -` 最多 [`BATCH_MAX`] 个元素，单个元素 `timeout 1800s`；
+//! - 去重带时间戳：同一个 IP 在 [`REFRESH_AFTER`] 内只提交一次，过期后会重新学。
+
+use std::collections::{HashMap, VecDeque};
+use std::io;
+use std::net::IpAddr;
+use std::process::Stdio;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use tokio::io::AsyncWriteExt;
+use tokio::sync::mpsc;
+
+/// 同时记住的 IP 上限（与 prism 里 `size 4096` 的集合一致）。
+const CAPACITY: usize = 4096;
+/// 一次 `nft -f -` 里最多的元素数。
+const BATCH_MAX: usize = 64;
+/// 元素在集合里的生存时间（与 prism-ctl 的 `timeout 30m` 一致）。
+const TTL_SECS: u64 = 30 * 60;
+/// 同一个 IP 两次提交之间的最小间隔：留 5 分钟余量再续期。
+const REFRESH_AFTER: Duration = Duration::from_secs(25 * 60);
+/// 队列深度：满了直接丢，DIRECT 连接本身不受影响。
+const QUEUE: usize = 1024;
+
+/// 记一个已经直连成功的目标 IP。同步、非阻塞，队满或未启用时什么都不做。
+pub fn note(ip: IpAddr) {
+    if !offloadable(ip) {
+        return;
+    }
+    if let Some(tx) = sender() {
+        let _ = tx.try_send(ip);
+    }
+}
+
+/// 该 IP 值不值得写进直连集合：环回、未指定、组播、链路本地都不写。
+fn offloadable(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            !(v4.is_loopback() || v4.is_unspecified() || v4.is_multicast() || v4.is_link_local())
+        }
+        IpAddr::V6(v6) => {
+            !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast())
+                && v6.to_ipv4_mapped().is_none_or(offloadable)
+        }
+    }
+}
+
+fn enabled() -> bool {
+    fn truthy(name: &str) -> bool {
+        match std::env::var(name) {
+            Ok(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
+            Err(_) => false,
+        }
+    }
+    // prism 关了 NPU 硬件加速（init.d 导出 PRISM_NO_HW_SEC=1）时不做动态直连。
+    if truthy("PRISM_NO_HW_SEC") {
+        return false;
+    }
+    match std::env::var("CONCORD_DYNAMIC_DIRECT") {
+        Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"),
+        Err(_) => true,
+    }
+}
+
+fn sender() -> Option<&'static mpsc::Sender<IpAddr>> {
+    static TX: OnceLock<Option<mpsc::Sender<IpAddr>>> = OnceLock::new();
+    TX.get_or_init(|| {
+        if !enabled() {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel(QUEUE);
+        tokio::spawn(worker(rx));
+        Some(tx)
+    })
+    .as_ref()
+}
+
+async fn worker(mut rx: mpsc::Receiver<IpAddr>) {
+    if !probe().await {
+        return;
+    }
+    let mut seen: HashMap<IpAddr, Instant> = HashMap::new();
+    let mut order: VecDeque<IpAddr> = VecDeque::new();
+    while let Some(first) = rx.recv().await {
+        let mut batch = vec![first];
+        while batch.len() < BATCH_MAX {
+            match rx.try_recv() {
+                Ok(ip) => batch.push(ip),
+                Err(_) => break,
+            }
+        }
+        let now = Instant::now();
+        let mut fresh: Vec<IpAddr> = Vec::new();
+        for ip in batch {
+            if let Some(at) = seen.get(&ip) {
+                if now.duration_since(*at) < REFRESH_AFTER {
+                    continue;
+                }
+            } else {
+                order.push_back(ip);
+                while order.len() > CAPACITY {
+                    if let Some(old) = order.pop_front() {
+                        seen.remove(&old);
+                    }
+                }
+            }
+            seen.insert(ip, now);
+            fresh.push(ip);
+        }
+        if fresh.is_empty() {
+            continue;
+        }
+        let _ = add_elements(&fresh).await;
+    }
+}
+
+fn set_for(ip: IpAddr) -> &'static str {
+    match ip {
+        IpAddr::V4(_) => "dynamic_direct_v4",
+        IpAddr::V6(_) => "dynamic_direct_v6",
+    }
+}
+
+async fn add_elements(ips: &[IpAddr]) -> io::Result<()> {
+    let mut script = String::new();
+    for ip in ips {
+        let set = set_for(*ip);
+        script.push_str(&format!(
+            "add element inet prism {set} {{ {ip} timeout {TTL_SECS}s }}\n"
+        ));
+    }
+    run_nft(&script).await
+}
+
+async fn probe() -> bool {
+    let Ok(status) = tokio::process::Command::new("nft")
+        .args(["list", "table", "inet", "prism"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+    else {
+        return false;
+    };
+    status.success()
+}
+
+async fn run_nft(script: &str) -> io::Result<()> {
+    let mut child = tokio::process::Command::new("nft")
+        .args(["-f", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(script.as_bytes()).await?;
+        drop(stdin);
+    }
+    let status = child.wait().await?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("nft add element failed: {status}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_and_link_local_are_not_offloaded() {
+        assert!(!offloadable(IpAddr::from([127, 0, 0, 1])));
+        assert!(!offloadable(IpAddr::from([0, 0, 0, 0])));
+        assert!(!offloadable(IpAddr::from([169, 254, 1, 1])));
+        assert!(!offloadable(IpAddr::from([224, 0, 0, 1])));
+        assert!(offloadable(IpAddr::from([1, 1, 1, 1])));
+        assert!(offloadable("2001:4860:4860::8888".parse().unwrap()));
+        assert!(!offloadable("::1".parse().unwrap()));
+        assert!(!offloadable("fe80::1".parse().unwrap()));
+        // IPv4-mapped 的环回同样要挡住
+        assert!(!offloadable("::ffff:127.0.0.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn nft_script_uses_the_matching_set() {
+        let script = |ip: IpAddr| {
+            let mut s = String::new();
+            let set = set_for(ip);
+            s.push_str(&format!("add element inet prism {set} {{ {ip} timeout {TTL_SECS}s }}\n"));
+            s
+        };
+        assert_eq!(
+            script(IpAddr::from([8, 8, 8, 8])),
+            "add element inet prism dynamic_direct_v4 { 8.8.8.8 timeout 1800s }\n"
+        );
+        assert_eq!(
+            script("2606:4700:4700::1111".parse().unwrap()),
+            "add element inet prism dynamic_direct_v6 { 2606:4700:4700::1111 timeout 1800s }\n"
+        );
+    }
+}
