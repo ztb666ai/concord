@@ -204,10 +204,13 @@ mod tests {
         let Some(quic) = suite.quic else {
             panic!("AES-GCM suite without a QUIC algorithm");
         };
-        let keys: Keys = Suite { suite, quic }.keys(b"concord-cid", Side::Client, Version::V1);
+        // QUIC 客户端发包用 client.local，服务端收包用 server.remote：同一 Side 的
+        // local/remote 是不同方向的密钥，不能互解。
+        let client: Keys = Suite { suite, quic }.keys(b"concord-cid", Side::Client, Version::V1);
+        let server: Keys = Suite { suite, quic }.keys(b"concord-cid", Side::Server, Version::V1);
         let header = [0xC0u8, 0, 0, 0, 1, 0x08];
         let mut payload = vec![0x5Au8; 1200];
-        let tag = keys
+        let tag = client
             .local
             .packet
             .encrypt_in_place(7, &header, payload.as_mut_slice())
@@ -217,7 +220,7 @@ mod tests {
 
         let mut wire = payload.clone();
         wire.extend_from_slice(tag_bytes);
-        let plain = keys
+        let plain = server
             .remote
             .packet
             .decrypt_in_place(7, &header, wire.as_mut_slice())
@@ -231,7 +234,8 @@ mod tests {
         }
         bad.extend_from_slice(tag_bytes);
         assert!(
-            keys.remote
+            server
+                .remote
                 .packet
                 .decrypt_in_place(7, &header, bad.as_mut_slice())
                 .is_err()
