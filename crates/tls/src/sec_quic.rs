@@ -74,10 +74,10 @@ struct SecAlgorithm {
 
 impl Algorithm for SecAlgorithm {
     fn packet_key(&self, key: AeadKey, iv: Iv) -> Box<dyn PacketKey> {
-        if concord_sec::available() {
-            if let Some(cipher) = cipher_for(key.as_ref(), iv.as_ref()) {
-                return Box::new(SecPacketKey { cipher });
-            }
+        if concord_sec::available()
+            && let Some(cipher) = cipher_for(key.as_ref(), iv.as_ref())
+        {
+            return Box::new(SecPacketKey { cipher });
         }
         self.inner.packet_key(key, iv)
     }
