@@ -208,8 +208,7 @@ fn drain_records<W: AsyncWrite + Unpin>(
                 used += 1;
             }
             ready!(
-                Pin::new(&mut *io)
-                    .poll_write_vectored(cx, slices.get(..used).unwrap_or_default())
+                Pin::new(&mut *io).poll_write_vectored(cx, slices.get(..used).unwrap_or_default())
             )?
         } else {
             ready!(Pin::new(&mut *io).poll_write(cx, first))?
@@ -218,7 +217,9 @@ fn drain_records<W: AsyncWrite + Unpin>(
             return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
         }
         if ktls && n != front.len() {
-            return Poll::Ready(Err(io::Error::other("tls: kTLS requires whole-record writes")));
+            return Poll::Ready(Err(io::Error::other(
+                "tls: kTLS requires whole-record writes",
+            )));
         }
         advance(out, sent, n);
     }
