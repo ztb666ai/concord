@@ -104,11 +104,12 @@ fn cipher_for(key: &[u8], iv: &[u8]) -> Option<PacketCipher> {
 pub(crate) fn wrap_provider(
     mut provider: rustls::crypto::CryptoProvider,
 ) -> rustls::crypto::CryptoProvider {
-    provider.cipher_suites = provider
+    let suites: Vec<SupportedCipherSuite> = provider
         .cipher_suites
         .iter()
         .map(|suite| wrap_suite(*suite))
         .collect();
+    provider.cipher_suites = suites;
     provider
 }
 
@@ -160,7 +161,9 @@ mod tests {
         let SupportedCipherSuite::Tls13(tls13) = suite else {
             return None;
         };
-        tls13.quic.map(|alg| alg as *const dyn Algorithm as *const ())
+        tls13
+            .quic
+            .map(|alg| alg as *const dyn Algorithm as *const ())
     }
 
     #[test]
@@ -170,7 +173,11 @@ mod tests {
         assert_eq!(after.cipher_suites.len(), before.cipher_suites.len());
         for (b, a) in before.cipher_suites.iter().zip(&after.cipher_suites) {
             if is_wrapped(a) {
-                assert_ne!(quic_alg(b), quic_alg(a), "AES-GCM QUIC keys stay SEC-wrapped");
+                assert_ne!(
+                    quic_alg(b),
+                    quic_alg(a),
+                    "AES-GCM QUIC keys stay SEC-wrapped"
+                );
             } else {
                 assert_eq!(quic_alg(b), quic_alg(a), "other suites are untouched");
             }
@@ -205,10 +212,11 @@ mod tests {
             .packet
             .encrypt_in_place(7, &header, payload.as_mut_slice())
             .expect("seal");
-        assert_eq!(tag.as_ref().len(), TAG_LEN);
+        let tag_bytes: &[u8] = tag.as_ref();
+        assert_eq!(tag_bytes.len(), TAG_LEN);
 
         let mut wire = payload.clone();
-        wire.extend_from_slice(tag.as_ref());
+        wire.extend_from_slice(tag_bytes);
         let plain = keys
             .remote
             .packet
@@ -221,7 +229,7 @@ mod tests {
         if let Some(first) = bad.first_mut() {
             *first ^= 0x01;
         }
-        bad.extend_from_slice(tag.as_ref());
+        bad.extend_from_slice(tag_bytes);
         assert!(
             keys.remote
                 .packet

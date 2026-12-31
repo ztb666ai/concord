@@ -55,7 +55,9 @@ fn offloadable(ip: IpAddr) -> bool {
         }
         IpAddr::V6(v6) => {
             !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast())
-                && v6.to_ipv4_mapped().is_none_or(offloadable)
+                && v6
+                    .to_ipv4_mapped()
+                    .is_none_or(|v4| offloadable(IpAddr::V4(v4)))
         }
     }
 }
@@ -72,7 +74,10 @@ fn enabled() -> bool {
         return false;
     }
     match std::env::var("CONCORD_DYNAMIC_DIRECT") {
-        Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"),
+        Ok(v) => !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        ),
         Err(_) => true,
     }
 }
@@ -177,7 +182,9 @@ async fn run_nft(script: &str) -> io::Result<()> {
     if status.success() {
         Ok(())
     } else {
-        Err(io::Error::other(format!("nft add element failed: {status}")))
+        Err(io::Error::other(format!(
+            "nft add element failed: {status}"
+        )))
     }
 }
 
@@ -204,7 +211,9 @@ mod tests {
         let script = |ip: IpAddr| {
             let mut s = String::new();
             let set = set_for(ip);
-            s.push_str(&format!("add element inet prism {set} {{ {ip} timeout {TTL_SECS}s }}\n"));
+            s.push_str(&format!(
+                "add element inet prism {set} {{ {ip} timeout {TTL_SECS}s }}\n"
+            ));
             s
         };
         assert_eq!(
