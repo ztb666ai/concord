@@ -1,5 +1,7 @@
 # Concord
 
+> **目标平台说明（fork 定制）**：本仓库的 Prism/ZWRT 分支仅面向 **OpenWrt / ZWRT**（aarch64 Linux + musl，中兴 ZX279133 / `/dev/zx279133-sec`）使用。以下 Android / Windows / macOS / 桌面端内容为上游 Concord 遗留说明，非本分支目标平台；相关 CI job 已移除，以 `aarch64-unknown-linux-musl` 构建与真机验收为准。
+
 Concord is a proxy core written in Rust. It reads Clash profiles, routes connections by rules through proxy groups to
 an outbound protocol, and runs either on its own or inside an application over a control API. Across its published
 benchmarks against the Go cores mihomo and `sing-box`, it averages 16% more throughput, 31% less CPU for the same work

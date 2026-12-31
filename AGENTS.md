@@ -1,5 +1,7 @@
 # AGENTS.md
 
+> **目标平台说明（fork 定制）**：本仓库的 Prism/ZWRT 分支仅面向 **OpenWrt / ZWRT**（aarch64 Linux + musl，中兴 ZX279133 / `/dev/zx279133-sec`）使用。以下 Android / Windows / macOS / 桌面端内容为上游 Concord 遗留说明，非本分支目标平台；相关 CI job 已移除，以 `aarch64-unknown-linux-musl` 构建与真机验收为准。
+
 Entry point for coding agents working in Concord. Keep it small: detailed guidance lives under `.agents/`.
 
 ## Start Here

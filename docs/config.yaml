@@ -1,3 +1,6 @@
+# 目标平台说明（fork 定制）：本仓库的 Prism/ZWRT 分支仅面向 OpenWrt / ZWRT
+# （aarch64 Linux + musl，中兴 ZX279133 / /dev/zx279133-sec）使用。
+# 下文涉及 Android / Windows / macOS / 桌面的说明为上游遗留，非本分支目标平台。
 # Every key Concord reads, with what it does. This is a reference, not a recommended profile: do not
 # run it whole. Copy the parts you need; a profile needs few of them.
 #
