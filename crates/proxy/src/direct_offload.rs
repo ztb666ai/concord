@@ -102,11 +102,11 @@ fn sender(tasks: &Tasks) -> Option<&'static mpsc::Sender<IpAddr>> {
 }
 
 async fn worker(mut rx: mpsc::Receiver<IpAddr>) {
-    if !probe().await {
-        return;
-    }
     let mut seen: HashMap<IpAddr, Instant> = HashMap::new();
     let mut order: VecDeque<IpAddr> = VecDeque::new();
+    // prism-ctl 在核心起来之后（TUN 就绪）才装 `inet prism` 表，而核心启动阶段就会先有
+    // DIRECT 拨号（例如上游 DNS）。所以探测失败不能退出 worker，等下一批再试，直到表出现。
+    let mut armed = false;
     while let Some(first) = rx.recv().await {
         let mut batch = vec![first];
         while batch.len() < BATCH_MAX {
@@ -118,25 +118,43 @@ async fn worker(mut rx: mpsc::Receiver<IpAddr>) {
         let now = Instant::now();
         let mut fresh: Vec<IpAddr> = Vec::new();
         for ip in batch {
-            if let Some(at) = seen.get(&ip) {
-                if now.duration_since(*at) < REFRESH_AFTER {
-                    continue;
-                }
-            } else {
-                order.push_back(ip);
+            if fresh.contains(&ip) {
+                continue;
+            }
+            if let Some(at) = seen.get(&ip)
+                && now.duration_since(*at) < REFRESH_AFTER
+            {
+                continue;
+            }
+            fresh.push(ip);
+        }
+        if fresh.is_empty() {
+            continue;
+        }
+        if !armed && !probe().await {
+            tracing::debug!("direct offload: inet prism table is not up yet, retrying later");
+            continue;
+        }
+        armed = true;
+        for ip in &fresh {
+            if seen.insert(*ip, now).is_none() {
+                order.push_back(*ip);
                 while order.len() > CAPACITY {
                     if let Some(old) = order.pop_front() {
                         seen.remove(&old);
                     }
                 }
             }
-            seen.insert(ip, now);
-            fresh.push(ip);
         }
-        if fresh.is_empty() {
-            continue;
+        if let Err(err) = add_elements(&fresh).await {
+            // 表被重建或 nft 暂时失败：忘掉这批 IP，下次连接再学；表可能已不在，重新探测。
+            tracing::debug!("direct offload: add elements failed: {err}");
+            armed = false;
+            for ip in &fresh {
+                seen.remove(ip);
+            }
+            order.retain(|ip| !fresh.contains(ip));
         }
-        let _ = add_elements(&fresh).await;
     }
 }
 
