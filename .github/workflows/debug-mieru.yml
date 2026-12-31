@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - debug/mieru-udp-hint
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -12,9 +11,9 @@ permissions:
 
 jobs:
   hint:
-    name: Loop mieru-udp-hint
+    name: Loop interop until it fails
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,18 +24,26 @@ jobs:
       - name: Fetch mihomo
         uses: ./.github/actions/mihomo
 
+      - name: Fetch gost
+        uses: ./.github/actions/gost
+
+      - name: Fetch Xray
+        uses: ./.github/actions/xray
+
+      - name: Fetch sing-box
+        uses: ./.github/actions/sing-box
+
       - name: Build the interop test
         run: cargo test --locked -p concord-proxy --test interop --no-run
 
-      - name: Loop the case until it fails
+      - name: Loop the interop suite until it fails
         env:
-          CONCORD_CASE: mieru-udp-hint
           CONCORD_MIHOMO_LOG: debug
         run: |
-          for i in $(seq 1 60); do
-            if ! out=$(cargo test --locked -p concord-proxy --test interop -- --ignored --exact every_outbound_talks_to_mihomo 2>&1); then
+          for i in $(seq 1 25); do
+            if ! out=$(cargo test --locked -p concord-proxy --test interop -- --ignored --skip hysteria_talks_to_the_reference_server 2>&1); then
               echo "FAILED at iteration $i"
-              echo "$out" | tail -c 60000
+              echo "$out" | head -c 120000
               exit 1
             fi
             echo "iteration $i ok"
