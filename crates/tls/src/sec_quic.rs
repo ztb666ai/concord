@@ -110,7 +110,7 @@ struct SecHpKey {
 
 /// RFC 9001 §5.4.1：长包头只异或首字节低 4 位，短包头低 5 位；随后异或 PN 字段。
 fn apply_hp_mask(mask: &[u8; 16], first: &mut u8, pn: &mut [u8]) {
-    let bits = if first & 0x80 != 0 { 0x0f } else { 0x1f };
+    let bits = if *first & 0x80 != 0 { 0x0f } else { 0x1f };
     *first ^= mask[0] & bits;
     for (byte, mask_byte) in pn.iter_mut().zip(mask.iter().skip(1)) {
         *byte ^= mask_byte;

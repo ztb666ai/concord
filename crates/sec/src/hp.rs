@@ -13,9 +13,9 @@ use std::sync::Arc;
 use aes::cipher::{Block, BlockCipherEncrypt, Key, KeyInit};
 use aes::Aes128;
 
-use crate::device::{Arena, Device};
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 use crate::device::DATA_OFF;
+use crate::device::{Arena, Device};
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 use crate::uapi;
 
@@ -38,7 +38,10 @@ impl SecHp {
         let soft = Aes128::new(&Key::<Aes128>::from(key16));
         #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
         let sess_id = dev
-            .alloc_session(uapi::alg_for_hp_key(16).unwrap_or(uapi::ALG_AES_128_ECB), &key16)
+            .alloc_session(
+                uapi::alg_for_hp_key(16).unwrap_or(uapi::ALG_AES_128_ECB),
+                &key16,
+            )
             .ok();
         #[cfg(not(all(feature = "hardware", target_os = "linux", target_arch = "aarch64")))]
         let _ = (dev, arena);
@@ -83,7 +86,10 @@ impl SecHp {
                 .acquire()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "no free arena slot"))?;
             if !slot.write(DATA_OFF, &sample16) {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "slot too small"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "slot too small",
+                ));
             }
             let mut op = uapi::ZxOp {
                 sess_id,
@@ -155,11 +161,14 @@ mod tests {
         assert_eq!(
             hp.soft_mask(&sample),
             [
-                0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70,
-                0xb4, 0xc5, 0x5a
+                0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4,
+                0xc5, 0x5a
             ]
         );
-        assert_eq!(hp.mask(&sample).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(
+            hp.mask(&sample).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
         assert!(hp.mask(&[0u8; 15]).is_err());
     }
 }
