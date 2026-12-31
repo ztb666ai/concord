@@ -19,7 +19,7 @@ fuzzing = ["concord-common/fuzzing"]
 concord-common = { workspace = true, features = ["io", "zstd"] }
 concord-platform = { workspace = true }
 # QUIC 1-RTT 载荷保护的 SEC 硬件实现；设备不在时同一 API 落到 aws-lc-rs。
-concord-sec = { path = "../sec", features = ["hardware"] }
+concord-sec = { workspace = true, features = ["hardware"] }
 async-trait = { workspace = true }
 tokio = { workspace = true, features = ["net", "time", "io-util", "macros", "rt", "sync"] }
 tokio-util = { workspace = true }

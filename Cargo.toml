@@ -9,6 +9,7 @@ members = [
     "crates/tailscale",
     "crates/net",
     "crates/tls",
+    "crates/sec",
     "crates/transport",
     "crates/quic",
     "crates/mesh",
@@ -39,7 +40,7 @@ members = [
     "tools/bench",
     "xtask",
 ]
-exclude = ["crates/sec", "vendor/boring", "vendor/cpufeatures", "vendor/easytier-proto", "vendor/gotatun", "vendor/h3", "vendor/h3-quinn", "vendor/h2", "vendor/mio", "vendor/quinn", "vendor/quinn-proto", "vendor/quinn-udp", "vendor/rustls", "vendor/shadowsocks", "vendor/tokio", "vendor/ts_tunnel", "vendor/tun-rs"]
+exclude = ["vendor/boring", "vendor/cpufeatures", "vendor/easytier-proto", "vendor/gotatun", "vendor/h3", "vendor/h3-quinn", "vendor/h2", "vendor/mio", "vendor/quinn", "vendor/quinn-proto", "vendor/quinn-udp", "vendor/rustls", "vendor/shadowsocks", "vendor/tokio", "vendor/ts_tunnel", "vendor/tun-rs"]
 
 [workspace.package]
 version = "0.1.1"
@@ -57,6 +58,7 @@ concord-tailscale = { path = "crates/tailscale" }
 concord-platform = { path = "crates/platform" }
 concord-net = { path = "crates/net" }
 concord-tls = { path = "crates/tls" }
+concord-sec = { path = "crates/sec" }
 concord-transport = { path = "crates/transport" }
 concord-quic = { path = "crates/quic" }
 concord-proxy = { path = "crates/proxy" }
