@@ -5,13 +5,14 @@
 //! `quic::Algorithm` 换成 [`SecAlgorithm`]。rustls 的 QUIC 密钥派生
 //! （`Suite::keys` / `Secrets::next_packet_keys`）都经这个 `Algorithm` 取
 //! `PacketKey`，所以初始/握手/1-RTT 的载荷密钥都会经过这里；头部保护（AES-ECB 单块）
-//! 与长度、FIPS 标记原样委托给 aws-lc-rs。
+//! 长度、FIPS 标记原样委托给 aws-lc-rs；头部保护（AES-128-ECB 单块）也走
+//! `SecHp`，设备不支持 ECB 时回退内层实现。
 //!
-//! 设备不在（普通主机 / CI）或 `PRISM_NO_HW_SEC=1` 时，`SecAlgorithm::packet_key`
-//! 直接把调用交给内层算法，行为与未打这个模块时逐字节相同——所以可以对
-//! `SecPacketKey` 与内层实现做对拍测试。
+//! 设备不在（普通主机 / CI）或 `PRISM_NO_HW_SEC=1` 时，`SecAlgorithm` 的
+//! `packet_key` / `header_protection_key` 直接把调用交给内层算法，行为与未打
+//! 这个模块时逐字节相同——所以可以对 `SecPacketKey` / `SecHpKey` 与内层实现做对拍测试。
 
-use concord_sec::PacketCipher;
+use concord_sec::{PacketCipher, SecHp};
 use rustls::crypto::cipher::{AeadKey, Iv};
 use rustls::quic::{Algorithm, HeaderProtectionKey, PacketKey, Tag};
 use rustls::{CipherSuite, Error, SupportedCipherSuite, Tls13CipherSuite};
@@ -83,6 +84,13 @@ impl Algorithm for SecAlgorithm {
     }
 
     fn header_protection_key(&self, key: AeadKey) -> Box<dyn HeaderProtectionKey> {
+        if concord_sec::available()
+            && let (Some(dev), Some(arena)) =
+                (concord_sec::global_device(), concord_sec::global_arena())
+            && let Ok(hp) = SecHp::new(dev, arena, key.as_ref())
+        {
+            return Box::new(SecHpKey { hp });
+        }
         self.inner.header_protection_key(key)
     }
 
@@ -92,6 +100,60 @@ impl Algorithm for SecAlgorithm {
 
     fn fips(&self) -> bool {
         self.inner.fips()
+    }
+}
+
+/// 头部保护密钥：SEC AES-128-ECB 掩码优先，失败时用同一把密钥的软件 ECB 兜底。
+struct SecHpKey {
+    hp: SecHp,
+}
+
+/// RFC 9001 §5.4.1：长包头只异或首字节低 4 位，短包头低 5 位；随后异或 PN 字段。
+fn apply_hp_mask(mask: &[u8; 16], first: &mut u8, pn: &mut [u8]) {
+    let bits = if first & 0x80 != 0 { 0x0f } else { 0x1f };
+    *first ^= mask[0] & bits;
+    for (byte, mask_byte) in pn.iter_mut().zip(mask.iter().skip(1)) {
+        *byte ^= mask_byte;
+    }
+}
+
+impl HeaderProtectionKey for SecHpKey {
+    fn encrypt_in_place(
+        &self,
+        sample: &[u8],
+        first: &mut u8,
+        packet_number: &mut [u8],
+    ) -> Result<(), Error> {
+        if sample.len() != 16 || packet_number.len() > 4 {
+            return Err(Error::EncryptError);
+        }
+        let mask = match self.hp.mask(sample) {
+            Ok(mask) => mask,
+            Err(_) => self.hp.soft_mask(sample),
+        };
+        apply_hp_mask(&mask, first, packet_number);
+        Ok(())
+    }
+
+    fn decrypt_in_place(
+        &self,
+        sample: &[u8],
+        first: &mut u8,
+        packet_number: &mut [u8],
+    ) -> Result<(), Error> {
+        if sample.len() != 16 || packet_number.len() > 4 {
+            return Err(Error::DecryptError);
+        }
+        let mask = match self.hp.mask(sample) {
+            Ok(mask) => mask,
+            Err(_) => self.hp.soft_mask(sample),
+        };
+        apply_hp_mask(&mask, first, packet_number);
+        Ok(())
+    }
+
+    fn sample_len(&self) -> usize {
+        16
     }
 }
 
@@ -240,5 +302,45 @@ mod tests {
                 .decrypt_in_place(7, &header, bad.as_mut_slice())
                 .is_err()
         );
+    }
+
+    /// `SecHpKey` 的软件路径必须与 aws-lc-rs 的 AES-128-ECB 头部保护逐字节一致。
+    #[test]
+    fn hp_key_matches_inner_aes_ecb() {
+        let provider = wrap_provider(rustls::crypto::aws_lc_rs::default_provider());
+        let suite = provider
+            .cipher_suites
+            .iter()
+            .find_map(|s| match s {
+                SupportedCipherSuite::Tls13(t)
+                    if t.common.suite == CipherSuite::TLS13_AES_128_GCM_SHA256 =>
+                {
+                    Some(*t)
+                }
+                _ => None,
+            })
+            .expect("TLS13_AES_128_GCM_SHA256 in the provider");
+        let quic = suite.quic.expect("AES-GCM suite has a QUIC algorithm");
+        let key = [0x5Au8; 32];
+        let inner = quic.header_protection_key(AeadKey::from(key));
+        let ours = SecHpKey {
+            hp: SecHp::software(&key[..16]).expect("16-byte HP key"),
+        };
+        assert_eq!(ours.sample_len(), inner.sample_len());
+
+        let sample = [0x11u8; 16];
+        let mut first_inner = 0x40u8;
+        let mut pn_inner = [1u8, 2, 3, 4];
+        let mut first_ours = 0x40u8;
+        let mut pn_ours = [1u8, 2, 3, 4];
+        inner
+            .encrypt_in_place(&sample, &mut first_inner, &mut pn_inner)
+            .expect("inner hp");
+        ours.encrypt_in_place(&sample, &mut first_ours, &mut pn_ours)
+            .expect("ours hp");
+        assert_eq!((first_ours, pn_ours), (first_inner, pn_inner));
+        ours.decrypt_in_place(&sample, &mut first_ours, &mut pn_ours)
+            .expect("ours unmask");
+        assert_eq!((first_ours, pn_ours), (0x40, [1, 2, 3, 4]));
     }
 }

@@ -9,6 +9,8 @@ description = "ZTE ZX279133/ZX279132 BTTL SEC hardware AES-GCM for Concord QUIC 
 # 只给 concord-tls 的 QUIC 加密路径用：AES-GCM 走 /dev/zx279133-sec，
 # 拿不到设备（普通主机 / CI）时同一个 API 落到 aws-lc-rs 软件实现。
 [dependencies]
+# 软件 AES-128-ECB 兜底（QUIC 头部保护），与 workspace 其余 crate 同版本。
+aes = "0.9"
 aws-lc-rs = { version = "1.20", default-features = false, features = [
     "alloc",
     "aws-lc-sys",

@@ -56,6 +56,13 @@ pub const ALG_HMAC_SM3: u32 = 11;
 pub const ALG_AES_192_GCM: u32 = 12;
 pub const ALG_AES_192_CTR: u32 = 13;
 pub const ALG_AES_192_CBC: u32 = 14;
+pub const ALG_DES_CBC: u32 = 15;
+pub const ALG_3DES_CBC: u32 = 16;
+/// QUIC 头部保护用 AES-128-ECB 单块加密（RFC 9001 §5.4.3）。
+pub const ALG_AES_128_ECB: u32 = 17;
+pub const ALG_AES_192_ECB: u32 = 18;
+pub const ALG_AES_256_ECB: u32 = 19;
+pub const ALG_SM4_128_ECB: u32 = 20;
 pub const ALG_MAX: u32 = 21;
 
 /// per-op 标志：输出写到 dst_off 而不是原地写 data_off。
@@ -68,6 +75,15 @@ pub const fn alg_for_aes_gcm_key(key_len: usize) -> Option<u32> {
         24 => Some(ALG_AES_192_GCM),
         32 => Some(ALG_AES_256_GCM),
         _ => None,
+    }
+}
+
+/// QUIC 头部保护固定使用 16 字节 AES-128 密钥（即使载荷套件是 AES-256-GCM）。
+pub const fn alg_for_hp_key(key_len: usize) -> Option<u32> {
+    if key_len == 16 {
+        Some(ALG_AES_128_ECB)
+    } else {
+        None
     }
 }
 
@@ -203,5 +219,7 @@ mod tests {
         assert_eq!(alg_for_aes_gcm_key(16), Some(ALG_AES_128_GCM));
         assert_eq!(alg_for_aes_gcm_key(32), Some(ALG_AES_256_GCM));
         assert_eq!(alg_for_aes_gcm_key(20), None);
+        assert_eq!(alg_for_hp_key(16), Some(ALG_AES_128_ECB));
+        assert_eq!(alg_for_hp_key(32), None);
     }
 }

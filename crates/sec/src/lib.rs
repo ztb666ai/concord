@@ -1,8 +1,8 @@
 //! `concord-sec`：ZTE ZX279133 / ZX279132 BTTL SEC 硬件 AES-GCM 的 Rust 绑定。
 //!
-//! 这份 crate 由 `PrismConcordRust/sec` 演化而来，只保留 QUIC 载荷保护需要的那部分：
-//! UAPI 常量、`/dev/zx279133-sec` 会话、零拷贝 arena、[`PacketCipher`] 原地 seal/open。
-//! QUIC 头部保护（AES-ECB 单块）仍由 rustls 自己算，不走 SEC。
+//! 这份 crate 由 `PrismConcordRust/sec` 演化而来，只保留 QUIC 保护需要的那部分：
+//! UAPI 常量、`/dev/zx279133-sec` 会话、零拷贝 arena、[`PacketCipher`] 原地 seal/open、
+//! 以及 [`SecHp`] 的 AES-128-ECB 头部保护掩码。
 //!
 //! # 行为约定
 //!
@@ -14,11 +14,13 @@
 
 pub mod aead;
 pub mod device;
+pub mod hp;
 pub mod ktls;
 pub mod quic;
 pub mod uapi;
 
 pub use aead::AeadCipher;
+pub use hp::SecHp;
 pub use quic::PacketCipher;
 
 use std::sync::{Arc, OnceLock};

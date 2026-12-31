@@ -1696,6 +1696,7 @@ dependencies = [
 name = "concord-sec"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "aws-lc-rs",
  "libc",
  "zeroize",
