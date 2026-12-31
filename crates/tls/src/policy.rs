@@ -54,10 +54,8 @@ fn prefer_aes_gcm(mut provider: rustls::crypto::CryptoProvider) -> rustls::crypt
         match suite.suite() {
             TLS13_AES_128_GCM_SHA256 => 0,
             TLS13_AES_256_GCM_SHA384 => 1,
-            TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
-            | TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 => 2,
-            TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
-            | TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 => 3,
+            TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 | TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 => 2,
+            TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 | TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 => 3,
             _ => 4,
         }
     }
@@ -97,9 +95,11 @@ mod tests {
             .iter()
             .position(|s| !is_aes_gcm(s.suite()))
             .expect("non-AES-GCM suites remain for compatibility");
-        assert!(p.cipher_suites[..first_non_gcm]
-            .iter()
-            .all(|s| is_aes_gcm(s.suite())));
+        assert!(
+            p.cipher_suites[..first_non_gcm]
+                .iter()
+                .all(|s| is_aes_gcm(s.suite()))
+        );
         assert_eq!(
             p.kx_groups.first().map(|g| g.name()),
             Some(NamedGroup::X25519MLKEM768)
