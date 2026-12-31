@@ -1,0 +1,119 @@
+name: build-prism
+
+# Prism/ZTE 自用构建：为 ZX279133（Cortex-A53, musl, 4 KiB 页）产出可直接被
+# luci-app-prism 诊断页下载的 concord 内核。
+#
+# 与上游 release.yaml 的差异：
+#   - 上游在 fork 里被 `if: !github.event.repository.fork` 跳过，本工作流专为 fork 设计；
+#   - 只构建 aarch64-unknown-linux-musl，固定启用 jemalloc（低 RSS 默认值）；
+#   - JEMALLOC_SYS_WITH_LG_PAGE=12：OpenWrt 路由器是 4 KiB 页，避免 64 KiB extent 取整开销；
+#   - 产物命名 concord-linux-arm64.gz + SHA256SUMS，匹配 prism pick_arm64_asset_url()。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Concord product version (X.Y.Z)'
+        type: string
+        required: true
+        default: '0.1.1'
+      release:
+        description: 'Create a GitHub Release with the built asset'
+        type: boolean
+        required: false
+        default: false
+  push:
+    tags: ['prism-v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-aarch64-musl:
+    runs-on: ubuntu-24.04
+    env:
+      TARGET: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve product version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME#prism-v}"
+          fi
+          case "$version" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "Expected X.Y.Z product version, got: $version" >&2; exit 1 ;;
+          esac
+          echo "CONCORD_VERSION=$version" >> "$GITHUB_ENV"
+          echo "ASSET_VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/ca-bundle
+
+      - name: Install musl toolchain
+        shell: bash
+        env:
+          SHA256: 7bf54ef24ecbca3f418e6b74ddc055e3a23b2cbf31ffc0b9a25775189df344ad
+        run: |
+          rustup target add "$TARGET"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o tools.tar.xz "https://github.com/cross-tools/musl-cross/releases/download/20261001/$TARGET.tar.xz"
+          echo "$SHA256  tools.tar.xz" | sha256sum -c -
+          tar -xf tools.tar.xz
+          echo "$PWD/$TARGET/bin" >> "$GITHUB_PATH"
+          key=${TARGET//-/_}
+          {
+            echo "CC_$key=$TARGET-gcc"
+            echo "CXX_$key=$TARGET-g++"
+            echo "AR_$key=$TARGET-ar"
+            echo "BINDGEN_EXTRA_CLANG_ARGS_$key=--sysroot=$PWD/$TARGET/$TARGET/sysroot"
+            echo "CARGO_TARGET_${key^^}_LINKER=$TARGET-gcc"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release core (musl + jemalloc, 4 KiB pages)
+        shell: bash
+        env:
+          JEMALLOC_SYS_WITH_LG_PAGE: '12'
+        run: |
+          cargo run --locked -p xtask -- dist --target "$TARGET" --out dist
+
+      - name: Package Prism asset
+        shell: bash
+        run: |
+          test -x dist/concord
+          mkdir -p out
+          cp dist/concord out/concord
+          "${TARGET}-strip" out/concord || true
+          gzip -9 -c out/concord > out/concord-linux-arm64.gz
+          ( cd out && sha256sum concord-linux-arm64.gz > SHA256SUMS )
+          cat out/SHA256SUMS
+          ls -la out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: concord-aarch64-musl-prism
+          path: |
+            out/concord-linux-arm64.gz
+            out/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="prism-v${CONCORD_VERSION}"
+          gh release view "$tag" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "Prism build v${CONCORD_VERSION}" \
+              --notes "aarch64-unknown-linux-musl build with jemalloc and JEMALLOC_SYS_WITH_LG_PAGE=12 for ZTE ZX279133 (OpenWrt) Prism."
+          gh release upload "$tag" out/concord-linux-arm64.gz out/SHA256SUMS --clobber
