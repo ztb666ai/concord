@@ -1,7 +1,7 @@
 name: debug-mieru
 
 on:
-  workflow_dispatch:
+  pull_request:/n  workflow_dispatch:
 
 permissions:
   contents: read
