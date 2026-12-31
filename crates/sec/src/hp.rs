@@ -10,16 +10,18 @@
 use std::io;
 use std::sync::Arc;
 
-use aes::cipher::{BlockEncrypt, KeyInit};
+use aes::cipher::{Block, BlockCipherEncrypt, Key, KeyInit};
 use aes::Aes128;
 
-use crate::device::Device;
+use crate::device::{Arena, Device};
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-use crate::device::{Arena, DATA_OFF};
+use crate::device::DATA_OFF;
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 use crate::uapi;
 
 /// 一条 HP 密钥：软件 AES-128-ECB 永远可用，硬件会话可选。
 pub struct SecHp {
+    #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
     dev: Option<Arc<Device>>,
     #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
     arena: Option<Arc<Arena>>,
@@ -33,14 +35,15 @@ impl SecHp {
         let key16: [u8; 16] = key
             .try_into()
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "HP key must be 16 bytes"))?;
-        let soft = Aes128::new(&key16.into());
+        let soft = Aes128::new(&Key::<Aes128>::from(key16));
         #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
         let sess_id = dev
             .alloc_session(uapi::alg_for_hp_key(16).unwrap_or(uapi::ALG_AES_128_ECB), &key16)
             .ok();
         #[cfg(not(all(feature = "hardware", target_os = "linux", target_arch = "aarch64")))]
-        let _ = arena;
+        let _ = (dev, arena);
         Ok(Self {
+            #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             dev: Some(dev),
             #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             arena: Some(arena),
@@ -56,12 +59,13 @@ impl SecHp {
             .try_into()
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "HP key must be 16 bytes"))?;
         Ok(Self {
+            #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             dev: None,
             #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             arena: None,
             #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             sess_id: None,
-            soft: Aes128::new(&key16.into()),
+            soft: Aes128::new(&Key::<Aes128>::from(key16)),
         })
     }
 
@@ -113,14 +117,14 @@ impl SecHp {
 
     /// 软件 AES-128-ECB 掩码，硬件不可用时的兜底。
     pub fn soft_mask(&self, sample: &[u8]) -> [u8; 16] {
-        let mut block = aes::Block::from([0u8; 16]);
-        if let Some(first) = sample.get(..16)
-            && let Some(dst) = block.as_mut_slice().get_mut(..16)
-        {
-            dst.copy_from_slice(first);
+        let mut block = Block::<Aes128>::from([0u8; 16]);
+        if let Some(first) = sample.get(..16) {
+            block.as_mut_slice().copy_from_slice(first);
         }
         self.soft.encrypt_block(&mut block);
-        block.into()
+        let mut mask = [0u8; 16];
+        mask.copy_from_slice(&block);
+        mask
     }
 }
 
