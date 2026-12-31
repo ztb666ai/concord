@@ -80,6 +80,8 @@ impl SecHp {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "HP sample must be 16 bytes")
             })?;
+        #[cfg(not(all(feature = "hardware", target_os = "linux", target_arch = "aarch64")))]
+        let _ = sample16;
         #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
         if let (Some(sess_id), Some(arena)) = (self.sess_id, self.arena.as_ref()) {
             let slot = arena

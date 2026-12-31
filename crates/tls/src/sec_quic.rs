@@ -304,43 +304,32 @@ mod tests {
         );
     }
 
-    /// `SecHpKey` 的软件路径必须与 aws-lc-rs 的 AES-128-ECB 头部保护逐字节一致。
+    /// `SecHpKey` 的 AES-128-ECB 掩码与 FIPS-197 向量一致，且能正确加/解套。
     #[test]
-    fn hp_key_matches_inner_aes_ecb() {
-        let provider = wrap_provider(rustls::crypto::aws_lc_rs::default_provider());
-        let suite = provider
-            .cipher_suites
-            .iter()
-            .find_map(|s| match s {
-                SupportedCipherSuite::Tls13(t)
-                    if t.common.suite == CipherSuite::TLS13_AES_128_GCM_SHA256 =>
-                {
-                    Some(*t)
-                }
-                _ => None,
-            })
-            .expect("TLS13_AES_128_GCM_SHA256 in the provider");
-        let quic = suite.quic.expect("AES-GCM suite has a QUIC algorithm");
-        let key = [0x5Au8; 32];
-        let inner = quic.header_protection_key(AeadKey::from(key));
+    fn hp_key_matches_fips197_aes_ecb() {
+        let key = b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f";
+        let sample = b"\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff";
+        let mask = b"\x69\xc4\xe0\xd8\x6a\x7b\x04\x30\xd8\xcd\xb7\x80\x70\xb4\xc5\x5a";
         let ours = SecHpKey {
-            hp: SecHp::software(&key[..16]).expect("16-byte HP key"),
+            hp: SecHp::software(key).expect("16-byte HP key"),
         };
-        assert_eq!(ours.sample_len(), inner.sample_len());
+        assert_eq!(ours.sample_len(), 16);
 
-        let sample = [0x11u8; 16];
-        let mut first_inner = 0x40u8;
-        let mut pn_inner = [1u8, 2, 3, 4];
-        let mut first_ours = 0x40u8;
-        let mut pn_ours = [1u8, 2, 3, 4];
-        inner
-            .encrypt_in_place(&sample, &mut first_inner, &mut pn_inner)
-            .expect("inner hp");
-        ours.encrypt_in_place(&sample, &mut first_ours, &mut pn_ours)
-            .expect("ours hp");
-        assert_eq!((first_ours, pn_ours), (first_inner, pn_inner));
-        ours.decrypt_in_place(&sample, &mut first_ours, &mut pn_ours)
-            .expect("ours unmask");
-        assert_eq!((first_ours, pn_ours), (0x40, [1, 2, 3, 4]));
+        let first_plain = 0x40u8;
+        let pn_plain = [1u8, 2, 3, 4];
+        let mut first = first_plain;
+        let mut pn = pn_plain;
+        ours.encrypt_in_place(sample, &mut first, &mut pn)
+            .expect("mask");
+        assert_eq!(first, first_plain ^ (mask[0] & 0x0f));
+        for i in 0..pn.len() {
+            assert_eq!(pn[i], pn_plain[i] ^ mask[i + 1]);
+        }
+        ours.decrypt_in_place(sample, &mut first, &mut pn)
+            .expect("unmask");
+        assert_eq!((first, pn), (first_plain, pn_plain));
+        assert!(ours
+            .encrypt_in_place(&[0u8; 15], &mut first, &mut pn)
+            .is_err());
     }
 }
