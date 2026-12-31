@@ -1,0 +1,10 @@
+## Tunables
+
+| Item | Value | Basis | Citation or derivation |
+|---|---|---|---|
+| `sec::recommended_arena_size::LOW_MEM_THRESHOLD_KIB` | 393216 | O | Memory threshold that separates the two SEC arena tiers a host is given: boards below 384 MiB (the F7005MV3 class, `crates/sec/src/lib.rs:103-105`) take the small arena, others the default one (`crates/sec/src/lib.rs:107-115`). The value is read from `/proc/meminfo`'s total (`crates/sec/src/lib.rs:88-96`) and matches the Go `RecommendedArenaSize` tier noted at `crates/sec/src/lib.rs:105`. |
+| `sec::recommended_arena_size::LOW_MEM_ARENA` | 524288 | O | Arena size a low-memory board requests from `INIT_ARENA` (`crates/sec/src/lib.rs:108`), within the driver's arena range `MIN_ARENA_SIZE`..`MAX_ARENA_SIZE` (`crates/sec/src/uapi.rs:29-31`); 512 KiB holds eight 64 KiB slots (`uapi::DEFAULT_SLOT_SIZE`, `crates/sec/src/uapi.rs:25`). |
+| `sec::recommended_arena_size::DEFAULT_ARENA` | 2097152 | O | Arena size every other board requests from `INIT_ARENA` (`crates/sec/src/lib.rs:109`), half the driver's `MAX_ARENA_SIZE` (`crates/sec/src/uapi.rs:31`) and 32 slots of 64 KiB (`crates/sec/src/uapi.rs:25`). |
+| `sec::device::real::AAD_OFF`, `sec::device::stub::AAD_OFF` | 0 | O | A slot's AAD starts at its first byte: the SEC op carries `aad_off` relative to the arena base (`crates/sec/src/device.rs:26-27`, `crates/sec/src/uapi.rs:27`), so no padding precedes the AAD. |
+| `sec::device::real::DATA_OFF`, `sec::device::stub::DATA_OFF` | 64 | O | The slot's data area begins after the largest AAD the UAPI allows (`uapi::MAX_AAD_LEN` = 64 B, `crates/sec/src/uapi.rs:27`), so AAD and data cannot overlap inside one slot (`crates/sec/src/device.rs:28-29`). |
+| `sec::uapi::MIN_HW_BYTES` | 128 | O | Operations smaller than this stay on the software AES-GCM path: one `IOC_SUBMIT_BATCH` ioctl plus the arena slot round trip costs more than the hardware saves below it; the value matches mihomo-zte's `DefaultMinHWBytes` recorded at `crates/sec/src/uapi.rs:33-35`. |
