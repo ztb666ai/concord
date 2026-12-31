@@ -8,7 +8,7 @@
 use std::io;
 use std::sync::Arc;
 
-use aws_lc_rs::aead::{Aad, AES_128_GCM, AES_256_GCM, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_128_GCM, AES_256_GCM};
 
 use crate::device::{Arena, Device};
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
@@ -24,7 +24,9 @@ fn failed(msg: &'static str) -> io::Error {
 }
 
 fn nonce12(nonce: &[u8]) -> io::Result<[u8; uapi::NONCE_LEN]> {
-    let bytes: [u8; uapi::NONCE_LEN] = nonce.try_into().map_err(|_| invalid("nonce must be 12 bytes"))?;
+    let bytes: [u8; uapi::NONCE_LEN] = nonce
+        .try_into()
+        .map_err(|_| invalid("nonce must be 12 bytes"))?;
     Ok(bytes)
 }
 
@@ -43,7 +45,11 @@ impl SoftAead {
         };
         let key = UnboundKey::new(alg, key).map_err(|_| invalid("bad AES-GCM key"))?;
         let key = LessSafeKey::new(key);
-        Ok(if is128 { Self::Aes128(key) } else { Self::Aes256(key) })
+        Ok(if is128 {
+            Self::Aes128(key)
+        } else {
+            Self::Aes256(key)
+        })
     }
 
     fn key(&self) -> &LessSafeKey {
@@ -100,7 +106,13 @@ impl SecAead {
             .ok_or_else(|| invalid("unsupported AES-GCM key length"))?;
         let soft = SoftAead::new(key)?;
         let sess_id = dev.alloc_session(alg, key)?;
-        Ok(Self { dev, arena, sess_id, soft, min_hw })
+        Ok(Self {
+            dev,
+            arena,
+            sess_id,
+            soft,
+            min_hw,
+        })
     }
 
     pub fn session_id(&self) -> u32 {
@@ -126,14 +138,19 @@ impl SecAead {
         }
         let plain_len = match dir {
             uapi::DIR_ENCRYPT => buf.len(),
-            _ => buf.len().checked_sub(uapi::TAG_LEN).ok_or_else(|| invalid("short ciphertext"))?,
+            _ => buf
+                .len()
+                .checked_sub(uapi::TAG_LEN)
+                .ok_or_else(|| invalid("short ciphertext"))?,
         };
         if plain_len > self.arena.max_payload() {
             return Err(invalid("payload exceeds slot capacity"));
         }
 
-        let slot =
-            self.arena.acquire().ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "no free arena slot"))?;
+        let slot = self
+            .arena
+            .acquire()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "no free arena slot"))?;
         if !slot.write(AAD_OFF, aad) || !slot.write(DATA_OFF, buf) {
             return Err(invalid("payload exceeds slot capacity"));
         }
@@ -215,7 +232,8 @@ impl AeadCipher {
         let soft = SoftAead::new(key)?;
         if crate::hw_enabled() {
             if let Some(arena) = crate::global_arena() {
-                if let Ok(hw) = SecAead::new(arena.device(), arena.clone(), key, uapi::MIN_HW_BYTES) {
+                if let Ok(hw) = SecAead::new(arena.device(), arena.clone(), key, uapi::MIN_HW_BYTES)
+                {
                     return Ok(Self::Hw(hw));
                 }
             }

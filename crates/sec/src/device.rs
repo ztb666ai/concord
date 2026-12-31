@@ -52,7 +52,10 @@ mod real {
     impl Device {
         /// 打开设备并读取队列能力（`ZX_SEC_IOC_GET_INFO`）。
         pub fn open() -> io::Result<Self> {
-            let file = File::options().read(true).write(true).open(uapi::DEV_PATH)?;
+            let file = File::options()
+                .read(true)
+                .write(true)
+                .open(uapi::DEV_PATH)?;
             // SAFETY: 由 File 交出的 fd 立即转为 OwnedFd 独占管理，不会二次关闭。
             let fd = unsafe { OwnedFd::from_raw_fd(file.into_raw_fd()) };
 
@@ -66,7 +69,11 @@ mod real {
                     format!("zx279133-sec ABI {} != 1", info.abi_version),
                 ));
             }
-            Ok(Self { fd, info, after_init: OnceLock::new() })
+            Ok(Self {
+                fd,
+                info,
+                after_init: OnceLock::new(),
+            })
         }
 
         /// 队列能力。`init_arena` 之后返回的是更新过的几何（含真实 `arena_size`）。
@@ -79,7 +86,10 @@ mod real {
         /// `requested` 为 0 时由驱动决定默认大小；请求值超出机型上限时驱动报 EINVAL，
         /// 由 [`Arena::new`] 负责退回默认值重试。
         pub fn init_arena(&self, requested: u32) -> io::Result<uapi::ZxSecInfo> {
-            let mut req = uapi::ZxArenaReq { size: requested, flags: 0 };
+            let mut req = uapi::ZxArenaReq {
+                size: requested,
+                flags: 0,
+            };
             // SAFETY: 结构体尺寸与 ioctl 编码一致。
             unsafe { ioctl_mut(self.fd.as_raw_fd(), uapi::IOC_INIT_ARENA, &mut req)? };
 
@@ -99,7 +109,11 @@ mod real {
             if key.len() > uapi::MAX_KEY_SIZE {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "key too long"));
             }
-            let mut req = uapi::ZxSessReq { alg, key_len: key.len() as u32, ..Default::default() };
+            let mut req = uapi::ZxSessReq {
+                alg,
+                key_len: key.len() as u32,
+                ..Default::default()
+            };
             req.key[..key.len()].copy_from_slice(key);
             // SAFETY: 同上；req 在调用期间独占可变借用。
             unsafe { ioctl_mut(self.fd.as_raw_fd(), uapi::IOC_ALLOC_SESS, &mut req)? };
@@ -153,8 +167,11 @@ mod real {
                 }
             };
 
-            let slot_size =
-                if info.slot_size >= uapi::MIN_SLOT_SIZE { info.slot_size } else { uapi::DEFAULT_SLOT_SIZE };
+            let slot_size = if info.slot_size >= uapi::MIN_SLOT_SIZE {
+                info.slot_size
+            } else {
+                uapi::DEFAULT_SLOT_SIZE
+            };
             let len = info.arena_size as usize;
             if len < slot_size as usize {
                 return Err(io::Error::new(
@@ -164,7 +181,10 @@ mod real {
             }
             let nslots = ((len / slot_size as usize) as u32).min(uapi::MAX_SESSIONS);
             if nslots == 0 {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "arena has no slot"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "arena has no slot",
+                ));
             }
 
             // SAFETY: 这是驱动约定的建图方式：同一个 fd、offset 0、MAP_SHARED，
@@ -229,7 +249,10 @@ mod real {
                 Ok(mut v) => v.pop()?,
                 Err(p) => p.into_inner().pop()?,
             };
-            Some(Slot { arena: self.clone(), idx })
+            Some(Slot {
+                arena: self.clone(),
+                idx,
+            })
         }
 
         fn release(&self, idx: u32) {
@@ -295,7 +318,11 @@ mod real {
 
         fn at(&self, off: u32) -> *mut u8 {
             // SAFETY: 偏移由调用方按 slot_size 边界检查过。
-            unsafe { self.arena.base.add(self.idx as usize * self.arena.slot_size as usize + off as usize) }
+            unsafe {
+                self.arena
+                    .base
+                    .add(self.idx as usize * self.arena.slot_size as usize + off as usize)
+            }
         }
 
         /// 把 `bytes` 拷进槽内 `off`（相对槽首）；越界返回 false。

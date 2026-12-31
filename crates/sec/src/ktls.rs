@@ -135,15 +135,28 @@ mod imp {
         use super::*;
 
         fn key(len: usize) -> TrafficKey {
-            TrafficKey { key: vec![0xA5u8; len], iv: [0x11u8; 12] }
+            TrafficKey {
+                key: vec![0xA5u8; len],
+                iv: [0x11u8; 12],
+            }
         }
 
         #[test]
         fn crypto_info_matches_the_kernel_struct_sizes() {
             assert_eq!(core::mem::size_of::<Info128>(), 40);
             assert_eq!(core::mem::size_of::<Info256>(), 56);
-            assert_eq!(crypto_info(super::super::TLS13_VERSION, &key(16), 7).unwrap().len(), 40);
-            assert_eq!(crypto_info(super::super::TLS13_VERSION, &key(32), 7).unwrap().len(), 56);
+            assert_eq!(
+                crypto_info(super::super::TLS13_VERSION, &key(16), 7)
+                    .unwrap()
+                    .len(),
+                40
+            );
+            assert_eq!(
+                crypto_info(super::super::TLS13_VERSION, &key(32), 7)
+                    .unwrap()
+                    .len(),
+                56
+            );
         }
 
         #[test]
@@ -151,7 +164,10 @@ mod imp {
             let info = crypto_info(super::super::TLS13_VERSION, &key(16), 0x0102).unwrap();
             // version, cipher_type
             assert_eq!(&info[..2], &super::super::TLS13_VERSION.to_ne_bytes());
-            assert_eq!(u16::from_ne_bytes([info[2], info[3]]), TLS_CIPHER_AES_GCM_128);
+            assert_eq!(
+                u16::from_ne_bytes([info[2], info[3]]),
+                TLS_CIPHER_AES_GCM_128
+            );
             // iv = 静态 IV 的后 8 字节，salt = 前 4 字节
             assert_eq!(&info[4..12], &[0x11u8; 8]);
             assert_eq!(&info[28..32], &[0x11u8; 4]);
@@ -162,7 +178,10 @@ mod imp {
         #[test]
         fn tls12_puts_the_sequence_in_the_explicit_nonce() {
             let info = crypto_info(super::super::TLS12_VERSION, &key(32), 5).unwrap();
-            assert_eq!(u16::from_ne_bytes([info[2], info[3]]), TLS_CIPHER_AES_GCM_256);
+            assert_eq!(
+                u16::from_ne_bytes([info[2], info[3]]),
+                TLS_CIPHER_AES_GCM_256
+            );
             assert_eq!(&info[4..12], &5u64.to_be_bytes());
             assert_eq!(&info[44..48], &[0x11u8; 4]);
             assert_eq!(&info[48..56], &5u64.to_be_bytes());
@@ -190,10 +209,13 @@ mod imp {
         _rx_seq: u64,
         _rx: &TrafficKey,
     ) -> io::Result<()> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "kTLS is Linux only"))
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "kTLS is Linux only",
+        ))
     }
 }
 
-pub use imp::enable;
 #[cfg(target_os = "linux")]
 pub use imp::crypto_info;
+pub use imp::enable;

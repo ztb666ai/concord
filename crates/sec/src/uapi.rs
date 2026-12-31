@@ -111,7 +111,13 @@ pub struct ZxSessReq {
 
 impl Default for ZxSessReq {
     fn default() -> Self {
-        Self { alg: 0, key_len: 0, sess_id: 0, flags: 0, key: [0; MAX_KEY_SIZE] }
+        Self {
+            alg: 0,
+            key_len: 0,
+            sess_id: 0,
+            flags: 0,
+            key: [0; MAX_KEY_SIZE],
+        }
     }
 }
 

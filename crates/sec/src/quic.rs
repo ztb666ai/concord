@@ -29,7 +29,10 @@ pub struct PacketCipher {
 impl PacketCipher {
     /// `key` 为 AES-128-GCM(16) 或 AES-256-GCM(32)；`iv` 为 12 字节静态 IV。
     pub fn new(key: &[u8], iv: [u8; uapi::NONCE_LEN]) -> io::Result<Self> {
-        Ok(Self { cipher: AeadCipher::new(key)?, iv })
+        Ok(Self {
+            cipher: AeadCipher::new(key)?,
+            iv,
+        })
     }
 
     pub fn is_hardware(&self) -> bool {
@@ -120,13 +123,17 @@ mod tests {
                 let tag = cipher.seal_in_place(pn, &header, &mut buf).expect("seal");
 
                 let nonce = nonce_for(&cipher.iv(), pn);
-                let want = soft.encrypt(&nonce, &vec![0xC3u8; payload], &header).expect("soft");
+                let want = soft
+                    .encrypt(&nonce, &vec![0xC3u8; payload], &header)
+                    .expect("soft");
                 assert_eq!(&buf[..], &want[..payload], "密文必须与软件一致");
                 assert_eq!(&tag[..], &want[payload..], "tag 必须与软件一致");
 
                 let mut opened = buf.clone();
                 opened.extend_from_slice(&tag);
-                let plain = cipher.open_in_place(pn, &header, &mut opened).expect("open");
+                let plain = cipher
+                    .open_in_place(pn, &header, &mut opened)
+                    .expect("open");
                 assert_eq!(plain.len(), payload);
                 assert!(plain.iter().all(|&b| b == 0xC3));
             }
