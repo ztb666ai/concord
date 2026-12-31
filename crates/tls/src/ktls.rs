@@ -56,12 +56,15 @@ impl Material {
     }
 }
 
-/// `CONCORD_KTLS` 为真才尝试 kTLS。
+/// `CONCORD_KTLS` 为真且 `PRISM_NO_KTLS` 不为真时才尝试 kTLS。
 pub(crate) fn requested() -> bool {
-    match std::env::var("CONCORD_KTLS") {
-        Ok(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
-        Err(_) => false,
+    fn truthy(name: &str) -> bool {
+        match std::env::var(name) {
+            Ok(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
+            Err(_) => false,
+        }
     }
+    !truthy("PRISM_NO_KTLS") && truthy("CONCORD_KTLS")
 }
 
 /// 在 `fd` 上装好 kTLS（`tls` ULP + TX/RX 密钥）。只在 Linux 上有实现。

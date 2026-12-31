@@ -69,8 +69,8 @@ fn enabled() -> bool {
             Err(_) => false,
         }
     }
-    // prism 关了 NPU 硬件加速（init.d 导出 PRISM_NO_HW_SEC=1）时不做动态直连。
-    if truthy("PRISM_NO_HW_SEC") {
+    // prism 关了 NPU 硬件加速或直连卸载（init.d 按 uci 导出）时不做动态直连。
+    if truthy("PRISM_NO_HW_SEC") || truthy("PRISM_NO_DIRECT_OFFLOAD") {
         return false;
     }
     match std::env::var("CONCORD_DYNAMIC_DIRECT") {
