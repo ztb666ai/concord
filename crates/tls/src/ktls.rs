@@ -9,7 +9,10 @@ use concord_sec::ktls::{TLS12_VERSION, TLS13_VERSION, TrafficKey};
 use rustls::ConnectionTrafficSecrets;
 
 /// 两个方向的流量密钥与当前序号，足以让内核接手记录层。
-#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "kTLS is Linux only"))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "kTLS is Linux only")
+)]
 pub(crate) struct Material {
     version: u16,
     tx_seq: u64,
