@@ -35,44 +35,7 @@ impl Send {
         io: &mut W,
         cx: &mut Context<'_>,
     ) -> Poll<io::Result<()>> {
-        while let Some(front) = self.out.front() {
-            let first = front.get(self.sent..).unwrap_or_default();
-            let n = if io.is_write_vectored() && self.out.len() > 1 {
-                let mut slices = [IoSlice::new(&[]); MAX_WRITE_SLICES];
-                let records =
-                    std::iter::once(first).chain(self.out.iter().skip(1).map(Vec::as_slice));
-                let mut used = 0;
-                for (slot, record) in slices.iter_mut().zip(records) {
-                    *slot = IoSlice::new(record);
-                    used += 1;
-                }
-                ready!(
-                    Pin::new(&mut *io)
-                        .poll_write_vectored(cx, slices.get(..used).unwrap_or_default())
-                )?
-            } else {
-                ready!(Pin::new(&mut *io).poll_write(cx, first))?
-            };
-            if n == 0 {
-                return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
-            }
-            self.advance(n);
-        }
-        self.sent = 0;
-        Poll::Ready(Ok(()))
-    }
-
-    fn advance(&mut self, mut n: usize) {
-        while let Some(front) = self.out.front() {
-            let left = front.len() - self.sent;
-            if n < left {
-                self.sent += n;
-                return;
-            }
-            n -= left;
-            self.out.pop_front();
-            self.sent = 0;
-        }
+        drain_records(&mut self.out, &mut self.sent, self.ktls, io, cx)
     }
 
     fn seal(&mut self, typ: ContentType, payload: OutboundChunks<'_>) -> io::Result<()> {
@@ -134,8 +97,12 @@ impl Send {
     }
 
     fn answer_key_update(&mut self) -> io::Result<()> {
-        // kTLS 下 TX 密钥在内核里，换不了：收到 KeyUpdate 请求只清标记，不回应。
-        if self.shared.answer_key_update.swap(false, Ordering::AcqRel) && !self.ktls {
+        if self.shared.answer_key_update.swap(false, Ordering::AcqRel) {
+            if self.ktls {
+                // 内核持有 TX/RX 密钥，无法回应 KeyUpdate；及时断开让代理重连，
+                // 避免对端换密钥后 RX 静默失败。
+                return Err(io::Error::other("tls: kTLS cannot answer KeyUpdate"));
+            }
             self.rotate()?;
         }
         Ok(())
@@ -216,6 +183,59 @@ impl Send {
             Err(err) if err.kind() != io::ErrorKind::NotConnected => Poll::Ready(Err(err)),
             _ => Poll::Ready(Ok(())),
         }
+    }
+}
+
+/// kTLS TX 的内核约定：每次写必须从 5 字节记录头开始且覆盖完整记录，
+/// 既不能把多条记录合进一次 `writev`，也不能在部分写之后从记录中间续写。
+fn drain_records<W: AsyncWrite + Unpin>(
+    out: &mut VecDeque<Vec<u8>>,
+    sent: &mut usize,
+    ktls: bool,
+    io: &mut W,
+    cx: &mut Context<'_>,
+) -> Poll<io::Result<()>> {
+    while let Some(front) = out.front() {
+        let first = front.get(*sent..).unwrap_or_default();
+        let n = if ktls {
+            ready!(Pin::new(&mut *io).poll_write(cx, front))?
+        } else if io.is_write_vectored() && out.len() > 1 {
+            let mut slices = [IoSlice::new(&[]); MAX_WRITE_SLICES];
+            let records = std::iter::once(first).chain(out.iter().skip(1).map(Vec::as_slice));
+            let mut used = 0;
+            for (slot, record) in slices.iter_mut().zip(records) {
+                *slot = IoSlice::new(record);
+                used += 1;
+            }
+            ready!(
+                Pin::new(&mut *io)
+                    .poll_write_vectored(cx, slices.get(..used).unwrap_or_default())
+            )?
+        } else {
+            ready!(Pin::new(&mut *io).poll_write(cx, first))?
+        };
+        if n == 0 {
+            return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+        }
+        if ktls && n != front.len() {
+            return Poll::Ready(Err(io::Error::other("tls: kTLS requires whole-record writes")));
+        }
+        advance(out, sent, n);
+    }
+    *sent = 0;
+    Poll::Ready(Ok(()))
+}
+
+fn advance(out: &mut VecDeque<Vec<u8>>, sent: &mut usize, mut n: usize) {
+    while let Some(front) = out.front() {
+        let left = front.len() - *sent;
+        if n < left {
+            *sent += n;
+            return;
+        }
+        n -= left;
+        out.pop_front();
+        *sent = 0;
     }
 }
 
@@ -303,5 +323,93 @@ mod tests {
         let big_slices: Vec<IoSlice<'_>> = blocks.iter().map(|b| IoSlice::new(b)).collect();
         let collected = collect_vectored(&big_slices);
         assert!(matches!(collected, VectoredChunks::Stack { len: 7, .. }));
+    }
+
+    struct MockWriter {
+        max_per_write: usize,
+        writes: Vec<Vec<u8>>,
+    }
+
+    impl AsyncWrite for MockWriter {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let n = buf.len().min(self.max_per_write);
+            self.writes.push(buf.get(..n).unwrap_or_default().to_vec());
+            Poll::Ready(Ok(n))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn is_write_vectored(&self) -> bool {
+            true
+        }
+        fn poll_write_vectored(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            bufs: &[IoSlice<'_>],
+        ) -> Poll<io::Result<usize>> {
+            let combined: Vec<u8> = bufs.iter().flat_map(|b| b.iter().copied()).collect();
+            self.writes.push(combined.clone());
+            Poll::Ready(Ok(combined.len().min(self.max_per_write)))
+        }
+    }
+
+    fn waker() -> Context<'static> {
+        Context::from_waker(std::task::Waker::noop())
+    }
+
+    #[test]
+    fn ktls_writes_whole_records_one_by_one() {
+        let mut out: VecDeque<Vec<u8>> = VecDeque::from([vec![1; 10], vec![2; 10]]);
+        let mut sent = 0;
+        let mut io = MockWriter {
+            max_per_write: 100,
+            writes: Vec::new(),
+        };
+        assert!(matches!(
+            drain_records(&mut out, &mut sent, true, &mut io, &mut waker()),
+            Poll::Ready(Ok(()))
+        ));
+        assert_eq!(io.writes, vec![vec![1; 10], vec![2; 10]]);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn ktls_rejects_partial_record_writes() {
+        let mut out: VecDeque<Vec<u8>> = VecDeque::from([vec![1; 10]]);
+        let mut sent = 0;
+        let mut io = MockWriter {
+            max_per_write: 4,
+            writes: Vec::new(),
+        };
+        let err = match drain_records(&mut out, &mut sent, true, &mut io, &mut waker()) {
+            Poll::Ready(Err(err)) => err,
+            other => panic!("expected error, got {other:?}"),
+        };
+        assert!(err.to_string().contains("whole-record"));
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn userspace_still_coalesces_vectored_records() {
+        let mut out: VecDeque<Vec<u8>> = VecDeque::from([vec![1; 10], vec![2; 10]]);
+        let mut sent = 0;
+        let mut io = MockWriter {
+            max_per_write: 100,
+            writes: Vec::new(),
+        };
+        assert!(matches!(
+            drain_records(&mut out, &mut sent, false, &mut io, &mut waker()),
+            Poll::Ready(Ok(()))
+        ));
+        let mut want = vec![1; 10];
+        want.extend_from_slice(&[2; 10]);
+        assert_eq!(io.writes, vec![want]);
     }
 }
