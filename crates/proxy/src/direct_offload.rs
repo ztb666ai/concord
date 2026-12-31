@@ -23,6 +23,7 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use concord_common::Tasks;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
@@ -38,11 +39,11 @@ const REFRESH_AFTER: Duration = Duration::from_secs(25 * 60);
 const QUEUE: usize = 1024;
 
 /// 记一个已经直连成功的目标 IP。同步、非阻塞，队满或未启用时什么都不做。
-pub fn note(ip: IpAddr) {
+pub fn note(ip: IpAddr, tasks: &Tasks) {
     if !offloadable(ip) {
         return;
     }
-    if let Some(tx) = sender() {
+    if let Some(tx) = sender(tasks) {
         let _ = tx.try_send(ip);
     }
 }
@@ -86,14 +87,15 @@ fn enabled() -> bool {
     }
 }
 
-fn sender() -> Option<&'static mpsc::Sender<IpAddr>> {
+fn sender(tasks: &Tasks) -> Option<&'static mpsc::Sender<IpAddr>> {
     static TX: OnceLock<Option<mpsc::Sender<IpAddr>>> = OnceLock::new();
     TX.get_or_init(|| {
         if !enabled() {
             return None;
         }
         let (tx, rx) = mpsc::channel(QUEUE);
-        tokio::spawn(worker(rx));
+        // 队列和 worker 跟进程同寿（与 OnceLock 一致），不随某次引擎停止而结束。
+        tasks.spawn_to_end(worker(rx));
         Some(tx)
     })
     .as_ref()
