@@ -1,7 +1,11 @@
 name: debug-mieru
 
 on:
-  pull_request:/n  workflow_dispatch:
+  push:
+    branches:
+      - debug/mieru-udp-hint
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
