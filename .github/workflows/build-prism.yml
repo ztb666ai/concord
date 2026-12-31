@@ -7,7 +7,8 @@ name: build-prism
 #   - 上游在 fork 里被 `if: !github.event.repository.fork` 跳过，本工作流专为 fork 设计；
 #   - 只构建 aarch64-unknown-linux-musl，固定启用 jemalloc（低 RSS 默认值）；
 #   - JEMALLOC_SYS_WITH_LG_PAGE=12：OpenWrt 路由器是 4 KiB 页，避免 64 KiB extent 取整开销；
-#   - 产物命名 concord-linux-arm64.gz + SHA256SUMS，匹配 prism pick_arm64_asset_url()。
+#   - 产物命名 concord-linux-arm64.gz + SHA256SUMS，匹配 prism pick_arm64_asset_url()；
+#   - 每次 PR / main push 都跑 OpenWrt 目标构建，打 prism-v* 标签或手动勾选时才发布 Release。
 
 on:
   workflow_dispatch:
@@ -23,7 +24,9 @@ on:
         required: false
         default: false
   push:
+    branches: [main]
     tags: ['prism-v*']
+  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -107,7 +110,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' || inputs.release == true
+        if: github.ref_type == 'tag' || inputs.release == true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

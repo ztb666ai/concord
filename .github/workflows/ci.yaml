@@ -17,7 +17,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # The release budget in bytes for the desktop binary, `concord`.
+  # The release budget in bytes for the OpenWrt core binary, `concord` (aarch64-unknown-linux-musl).
   CORE_MAX_BYTES: 55000000
 
 jobs:
@@ -251,97 +251,3 @@ jobs:
           fi
           export CONCORD_SSHD=/usr/sbin/sshd CONCORD_SSH_KEYGEN=/usr/bin/ssh-keygen
           cargo test --locked -p concord-proxy --lib ssh::tests::talks_to_openssh -- --ignored --exact
-
-  macos:
-    name: macOS
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
-    runs-on: macos-latest
-    timeout-minutes: 120
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: Run tests
-        run: cargo test --workspace --locked
-
-  android:
-    name: Android (${{ matrix.target }})
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      # The three ABIs FlClash's `cargoCore` builds.
-      matrix:
-        include:
-          - target: aarch64-linux-android
-            # The release `libconcord.so` budget in bytes.
-            budget: 46000000
-          - target: armv7-linux-androideabi
-          - target: x86_64-linux-android
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Set up the NDK
-        uses: ./.github/actions/android-ndk
-        with:
-          target: ${{ matrix.target }}
-
-      - name: Clippy
-        run: >-
-          cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} --
-          -D warnings -A clippy::missing_const_for_thread_local
-
-      # The fat-LTO release build takes minutes, so only the main ABI checks its budget on every change;
-      # `platforms.yaml` checks the other two weekly.
-      - name: Install CA certificates
-        if: matrix.budget
-        uses: ./.github/actions/ca-bundle
-
-      - name: Build release libconcord.so
-        if: matrix.budget
-        run: cargo run --locked -p xtask -- dist --target ${{ matrix.target }} --out target/dist
-
-      - name: Check library size
-        if: matrix.budget
-        run: cargo run --locked -p xtask -- check-size target/dist/libconcord.so ${{ matrix.budget }}
-
-  windows:
-    name: Windows clippy
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
-    runs-on: windows-latest
-    timeout-minutes: 120
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # BoringSSL's x86_64 assembly needs NASM; CMake, MSVC and LLVM come with the image.
-      - name: Install NASM
-        shell: bash
-        run: |
-          choco install nasm --no-progress -y > /dev/null
-          printf '%s\n' 'C:\Program Files\NASM' >> "$GITHUB_PATH"
-          printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings

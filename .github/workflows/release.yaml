@@ -1,5 +1,7 @@
 name: release
 
+# 目标平台仅 OpenWrt / ZWRT（aarch64 Linux + musl）；仅发布 Linux 产物。
+
 on:
   push:
     tags: ['v*']
@@ -37,15 +39,6 @@ jobs:
             host: x86_64-unknown-linux-gnu
             target: aarch64-unknown-linux-musl
             sha256: 7bf54ef24ecbca3f418e6b74ddc055e3a23b2cbf31ffc0b9a25775189df344ad
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            host: aarch64-apple-darwin
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: windows-11-arm
-            target: aarch64-pc-windows-msvc
     env:
       TARGET: ${{ matrix.target }}
     steps:
@@ -82,38 +75,7 @@ jobs:
             echo "CARGO_TARGET_${key^^}_LINKER=$TARGET-gcc"
           } >> "$GITHUB_ENV"
 
-      - name: Install NASM
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: choco install nasm --no-progress -y
-
-      - name: Build native release on Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          LIBCLANG_PATH: C:\Program Files\LLVM\bin
-        run: |
-          if ((rustc -vV) -cnotcontains "host: $env:TARGET") { throw "Unexpected Rust host" }
-          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'x64' }
-          if ($arch -eq 'arm64') {
-            $env:Path = "$env:LIBCLANG_PATH;$env:Path"
-            $tools = 'clang-cl', 'ninja'
-          } else {
-            $env:Path = "C:\Program Files\NASM;$env:Path"
-            $tools = @('nasm')
-          }
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" $arch && set" | ForEach-Object {
-            if ($_ -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "Env:$($Matches[1])" -Value $Matches[2] }
-          }
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $link = (Get-Command link.exe).Source
-          if ((Split-Path $link) -ne (Split-Path (Get-Command cl.exe).Source)) { throw "Unexpected linker: $link" }
-          Get-Command ($tools + 'link.exe' + 'cl.exe' + 'cargo' + 'rustc') | Select-Object -ExpandProperty Source
-          cargo run --locked -p xtask -- dist --target "$env:TARGET" --out dist
-
       - name: Build release on Unix
-        if: runner.os != 'Windows'
         shell: bash
         env:
           RUST_HOST: ${{ matrix.host || matrix.target }}
@@ -145,13 +107,8 @@ jobs:
           mkdir archives
           cd dist
           asset="../archives/concord-v$ASSET_VERSION-$TARGET"
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -m zipfile -c "$asset.zip" "${members[@]}"
-            cp "$core" "$asset.exe"
-          else
-            COPYFILE_DISABLE=1 tar -czf "$asset.tar.gz" "${members[@]}"
-            cp "$core" "$asset"
-          fi
+          COPYFILE_DISABLE=1 tar -czf "$asset.tar.gz" "${members[@]}"
+          cp "$core" "$asset"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
