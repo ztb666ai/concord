@@ -38,6 +38,7 @@ mod imp {
 
     /// `struct tls12_crypto_info_aes_gcm_128`（40 字节）。
     #[repr(C)]
+    #[allow(dead_code)]
     struct Info128 {
         version: u16,
         cipher_type: u16,
@@ -49,6 +50,7 @@ mod imp {
 
     /// `struct tls12_crypto_info_aes_gcm_256`（56 字节）。
     #[repr(C)]
+    #[allow(dead_code)]
     struct Info256 {
         version: u16,
         cipher_type: u16,
