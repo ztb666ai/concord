@@ -4695,11 +4695,13 @@ impl ClaimRig {
                     let _ = reply.send(answered.map_err(std::io::Error::other));
                 });
                 let (node, bridge) = spawn_stub(start, &tasks, None, Some(dns), Box::new(()));
+                // Record the bridge before a netmap makes the claim visible: a test that
+                // waits for the claim can then reach the bridge without racing this push.
+                lock(&bridges).push(bridge.clone());
                 if stack_up {
                     bridge.runs_on(&["100.64.0.1"]);
                 }
                 bridge.shows(CLAIMED_NETMAP);
-                lock(&bridges).push(bridge);
                 node
             })
         };
