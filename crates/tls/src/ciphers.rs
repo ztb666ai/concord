@@ -195,6 +195,7 @@ pub(crate) fn tls13_keys(
         limit,
         tx: (write_seq, Box::new(Tls13Cipher::new(suite, &tx_secret)?)),
         rx: (read_seq, RecordOpener::tls13(suite, &rx_secret)?),
+        ktls: None,
         schedule: Box::new(Tls13Schedule {
             suite,
             tx: tx_secret,
@@ -477,6 +478,7 @@ pub(crate) fn tls12_keys(
         limit,
         tx: (write_seq, tx),
         rx: (read_seq, rx),
+        ktls: None,
         schedule: Box::new(NoKeyUpdate),
     })
 }

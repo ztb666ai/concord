@@ -14,6 +14,7 @@
 
 pub mod aead;
 pub mod device;
+pub mod ktls;
 pub mod quic;
 pub mod uapi;
 

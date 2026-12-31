@@ -9,6 +9,7 @@ mod connector;
 mod ech;
 mod error;
 mod fingerprints;
+mod ktls;
 mod jls;
 mod options;
 mod policy;

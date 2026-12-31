@@ -50,6 +50,40 @@ pub struct RecordStream {
     alpn: Option<Vec<u8>>,
 }
 
+/// 只在 Linux、握手恰好停在记录边界、底层是裸 TCP 套接字、且密钥是 AES-GCM 时才打开 kTLS。
+#[cfg(target_os = "linux")]
+fn enable_ktls(
+    io: &RecordIo<BoxStream>,
+    material: Option<&crate::ktls::Material>,
+    leftover: &[u8],
+    early: &[u8],
+) -> bool {
+    use std::os::fd::AsRawFd;
+
+    use crate::record_io::Socket;
+
+    let Some(material) = material else {
+        return false;
+    };
+    if !leftover.is_empty() || !early.is_empty() {
+        return false;
+    }
+    let Some(tcp) = io.get_ref().socket() else {
+        return false;
+    };
+    crate::ktls::enable(tcp.as_raw_fd(), material).is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn enable_ktls(
+    _io: &RecordIo<BoxStream>,
+    _material: Option<&crate::ktls::Material>,
+    _leftover: &[u8],
+    _early: &[u8],
+) -> bool {
+    false
+}
+
 impl RecordStream {
     /// `leftover` is what the handshake read past its last record; `early` is plaintext it
     /// already decrypted.
@@ -66,7 +100,9 @@ impl RecordStream {
             tx: (tx_seq, encrypter),
             rx: (rx_seq, opener),
             schedule,
+            ktls,
         } = keys;
+        let ktls = enable_ktls(&io, ktls.as_ref(), &leftover, &early);
         let shared = Arc::new(Shared {
             schedule: Mutex::new(schedule),
             answer_key_update: AtomicBool::new(false),
@@ -90,6 +126,7 @@ impl RecordStream {
             failed: None,
             peer_is_server: true,
             require_close_notify: false,
+            ktls,
         };
         let send = Send {
             shared,
@@ -100,6 +137,7 @@ impl RecordStream {
             out: VecDeque::new(),
             sent: 0,
             closed: false,
+            ktls,
         };
         RecordStream {
             io,

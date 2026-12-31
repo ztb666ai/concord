@@ -113,6 +113,8 @@ pub(crate) struct Keys {
     pub(crate) tx: (u64, Box<dyn MessageEncrypter>),
     pub(crate) rx: (u64, RecordOpener),
     pub(crate) schedule: Box<dyn KeySchedule>,
+    /// `CONCORD_KTLS=1` 且套件是 AES-GCM 时的内核密钥；其余为 `None`。
+    pub(crate) ktls: Option<crate::ktls::Material>,
 }
 
 impl Keys {
@@ -127,11 +129,18 @@ impl Keys {
         };
         let (tx_seq, tx) = secrets.tx;
         let (rx_seq, rx) = secrets.rx;
+        let tls13 = kernel.protocol_version() == ProtocolVersion::TLSv1_3;
+        let ktls = if crate::ktls::requested() {
+            crate::ktls::Material::new(tls13, tx_seq, &tx, rx_seq, &rx)
+        } else {
+            None
+        };
         Ok(Keys {
-            tls13: kernel.protocol_version() == ProtocolVersion::TLSv1_3,
+            tls13,
             limit,
             tx: (tx_seq, encrypter(suite, tx, tx_seq)?),
             rx: (rx_seq, opener(suite, rx)?),
+            ktls,
             schedule: Box::new(RustlsSchedule { kernel, suite }),
         })
     }

@@ -25,6 +25,8 @@ pub(super) struct Send {
     pub(super) out: VecDeque<Vec<u8>>,
     pub(super) sent: usize,
     pub(super) closed: bool,
+    /// kTLS TX：`seal` 只写记录头 + 明文，内核加密；不再做 KeyUpdate。
+    pub(super) ktls: bool,
 }
 
 impl Send {
@@ -74,6 +76,9 @@ impl Send {
     }
 
     fn seal(&mut self, typ: ContentType, payload: OutboundChunks<'_>) -> io::Result<()> {
+        if self.ktls {
+            return self.seal_plain(typ, payload);
+        }
         if self.seq >= self.limit {
             if !self.tls13 {
                 return Err(io::Error::other(
@@ -101,6 +106,19 @@ impl Send {
         Ok(())
     }
 
+    /// kTLS TX：5 字节记录头（内容类型、0x0303、明文长度）+ 明文。
+    /// 内核就地加密并追加 16 字节 tag，记录直接写进套接字。
+    fn seal_plain(&mut self, typ: ContentType, payload: OutboundChunks<'_>) -> io::Result<()> {
+        let len = payload.len();
+        let mut record = Vec::with_capacity(5 + len);
+        record.push(u8::from(typ));
+        record.extend_from_slice(&[0x03, 0x03]);
+        record.extend_from_slice(&(len as u16).to_be_bytes());
+        payload.copy_to_vec(&mut record);
+        self.out.push_back(record);
+        Ok(())
+    }
+
     fn rotate(&mut self) -> io::Result<()> {
         let key_update = [
             u8::from(HandshakeType::KeyUpdate),
@@ -116,7 +134,8 @@ impl Send {
     }
 
     fn answer_key_update(&mut self) -> io::Result<()> {
-        if self.shared.answer_key_update.swap(false, Ordering::AcqRel) {
+        // kTLS 下 TX 密钥在内核里，换不了：收到 KeyUpdate 请求只清标记，不回应。
+        if self.shared.answer_key_update.swap(false, Ordering::AcqRel) && !self.ktls {
             self.rotate()?;
         }
         Ok(())

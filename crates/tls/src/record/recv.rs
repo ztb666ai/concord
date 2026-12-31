@@ -111,6 +111,8 @@ pub(super) struct Recv {
     pub(super) peer_is_server: bool,
     /// When set, transport EOF without a `close_notify` alert fails even at a record boundary.
     pub(super) require_close_notify: bool,
+    /// kTLS RX：套接字上读到的已经是明文，记录层整段跳过。
+    pub(super) ktls: bool,
 }
 
 impl Recv {
@@ -120,6 +122,9 @@ impl Recv {
         cx: &mut Context<'_>,
         out: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if self.ktls {
+            return Pin::new(io).poll_read(cx, out);
+        }
         let before = out.filled().len();
         loop {
             if out.remaining() == 0 {
