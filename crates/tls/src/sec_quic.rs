@@ -328,8 +328,9 @@ mod tests {
         ours.decrypt_in_place(sample, &mut first, &mut pn)
             .expect("unmask");
         assert_eq!((first, pn), (first_plain, pn_plain));
-        assert!(ours
-            .encrypt_in_place(&[0u8; 15], &mut first, &mut pn)
-            .is_err());
+        assert!(
+            ours.encrypt_in_place(&[0u8; 15], &mut first, &mut pn)
+                .is_err()
+        );
     }
 }
