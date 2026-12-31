@@ -112,6 +112,11 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # `cargo test --workspace` stops at the first failing crate, which on CI is the
+      # netstack socket tests; run the hardware-accelerated crates on their own first.
+      - name: Run hardware acceleration tests
+        run: cargo test --locked -p concord-sec -p concord-tls -p concord-proxy
+
       - name: Run tests
         run: cargo test --workspace --locked
 
