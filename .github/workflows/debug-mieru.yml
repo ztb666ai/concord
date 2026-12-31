@@ -1,0 +1,40 @@
+name: debug-mieru
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hint:
+    name: Loop mieru-udp-hint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Fetch mihomo
+        uses: ./.github/actions/mihomo
+
+      - name: Build the interop test
+        run: cargo test --locked -p concord-proxy --test interop --no-run
+
+      - name: Loop the case until it fails
+        env:
+          CONCORD_CASE: mieru-udp-hint
+          CONCORD_MIHOMO_LOG: debug
+        run: |
+          for i in $(seq 1 60); do
+            if ! out=$(cargo test --locked -p concord-proxy --test interop -- --ignored --exact every_outbound_talks_to_mihomo 2>&1); then
+              echo "FAILED at iteration $i"
+              echo "$out" | tail -c 60000
+              exit 1
+            fi
+            echo "iteration $i ok"
+          done
+          echo "all iterations passed"
