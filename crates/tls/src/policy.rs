@@ -21,16 +21,17 @@ const BROWSER_NAMES: [&str; 10] = [
     "randomized",
 ];
 
-/// The aws-lc provider with X25519MLKEM768 first, as Go's client offers it.
+/// The aws-lc provider with X25519MLKEM768 first and AES-GCM suites first.
 ///
 /// AES-GCM 的 TLS 1.3 套件的 QUIC 载荷密钥先过 `sec_quic`：设备在时走
 /// `/dev/zx279133-sec`，设备不在时同一路径落回 aws-lc-rs，密文一致。
+/// 套件排序保证协商优先选 AES-GCM，避免落到 ChaCha20 软件路径。
 pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     static PROVIDER: OnceLock<Arc<rustls::crypto::CryptoProvider>> = OnceLock::new();
     PROVIDER
         .get_or_init(|| {
-            Arc::new(prefer_hybrid(crate::sec_quic::wrap_provider(
-                rustls_aws_lc::default_provider(),
+            Arc::new(prefer_hybrid(prefer_aes_gcm(
+                crate::sec_quic::wrap_provider(rustls_aws_lc::default_provider()),
             )))
         })
         .clone()
@@ -43,6 +44,67 @@ fn prefer_hybrid(mut provider: rustls::crypto::CryptoProvider) -> rustls::crypto
         .kx_groups
         .sort_by_key(|group| group.name() != NamedGroup::X25519MLKEM768);
     provider
+}
+
+/// ZX279133 SEC 与内核 kTLS 只加速 AES-GCM；把 AES-GCM 套件稳定排到
+/// ChaCha20 / CBC 之前，保证硬件路径优先命中而不改密文兼容性。
+fn prefer_aes_gcm(mut provider: rustls::crypto::CryptoProvider) -> rustls::crypto::CryptoProvider {
+    fn rank(suite: &rustls::SupportedCipherSuite) -> u8 {
+        use rustls::CipherSuite::*;
+        match suite.suite() {
+            TLS13_AES_128_GCM_SHA256 => 0,
+            TLS13_AES_256_GCM_SHA384 => 1,
+            TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+            | TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 => 2,
+            TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+            | TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 => 3,
+            _ => 4,
+        }
+    }
+    provider.cipher_suites.sort_by_key(rank);
+    provider
+}
+
+#[cfg(test)]
+mod tests {
+    use rustls::CipherSuite;
+
+    use super::*;
+
+    fn is_aes_gcm(suite: CipherSuite) -> bool {
+        matches!(
+            suite,
+            CipherSuite::TLS13_AES_128_GCM_SHA256
+                | CipherSuite::TLS13_AES_256_GCM_SHA384
+                | CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+                | CipherSuite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+                | CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+                | CipherSuite::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        )
+    }
+
+    #[test]
+    fn provider_prefers_aes_gcm_without_dropping_suites() {
+        let default = rustls_aws_lc::default_provider();
+        let p = provider();
+        assert_eq!(p.cipher_suites.len(), default.cipher_suites.len());
+        assert_eq!(
+            p.cipher_suites.first().map(|s| s.suite()),
+            Some(CipherSuite::TLS13_AES_128_GCM_SHA256)
+        );
+        let first_non_gcm = p
+            .cipher_suites
+            .iter()
+            .position(|s| !is_aes_gcm(s.suite()))
+            .expect("non-AES-GCM suites remain for compatibility");
+        assert!(p.cipher_suites[..first_non_gcm]
+            .iter()
+            .all(|s| is_aes_gcm(s.suite())));
+        assert_eq!(
+            p.kx_groups.first().map(|g| g.name()),
+            Some(NamedGroup::X25519MLKEM768)
+        );
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
