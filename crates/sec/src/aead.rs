@@ -92,7 +92,7 @@ pub struct SecAead {
     /// 硬件提交用的零拷贝 arena。非硬件目标上 `hw` 不会被编译，因此这里不会被读。
     #[cfg_attr(
         not(all(feature = "hardware", target_os = "linux", target_arch = "aarch64")),
-        allow(dead_code)
+        allow(dead_code, reason = "仅在硬件 arena 路径读取，非硬件目标不编译该路径")
     )]
     arena: Arc<Arena>,
     sess_id: u32,

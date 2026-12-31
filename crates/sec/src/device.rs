@@ -1,4 +1,5 @@
 //! `/dev/zx279133-sec` 句柄、会话槽与零拷贝 arena。
+#![allow(unsafe_code, reason = "SEC 设备通过 libc ioctl 与 mmap 调用内核 UAPI")]
 //!
 //! 真实实现只在 `aarch64-linux + feature=hardware` 下编译；其余情况走 stub，
 //! 保证骨架在任何平台都能 `cargo check` / `cargo test`。

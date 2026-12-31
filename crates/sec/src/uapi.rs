@@ -6,7 +6,10 @@
 //!
 //! 所有结构体尺寸都用 `const` 断言钉死；一旦与内核头文件不一致，编译期就失败。
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "镜像内核 UAPI 头文件，部分常量当前路径未用到"
+)]
 
 use core::mem::size_of;
 

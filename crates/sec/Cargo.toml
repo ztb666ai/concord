@@ -28,5 +28,6 @@ default = []
 # 打开后才编出 `/dev/zx279133-sec` 的 ioctl / arena 路径（仅 linux/aarch64）。
 hardware = []
 
-# 该 crate 含 SEC UAPI 所需的 unsafe，不继承 workspace 的 unsafe_code = "deny"。
+# 继承 workspace lints；文件内的 unsafe 由各自模块用 allow(unsafe_code, reason) 显式放行。
 [lints]
+workspace = true

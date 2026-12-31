@@ -1,5 +1,6 @@
 //! kTLS（P1）：把会话的 AES-GCM 流量密钥交给内核，让记录层加解密走
 //! `gcm-aes-zx279133`（`CONFIG_TLS`）。UAPI 取自 Linux `include/uapi/linux/tls.h`：
+#![allow(unsafe_code, reason = "kTLS 通过 libc setsockopt 调用内核 UAPI")]
 //!
 //! - `SOL_TLS = 282`，`TLS_TX = 1`，`TLS_RX = 2`，`TCP_ULP = 31`（值 `"tls"`）；
 //! - `TLS_CIPHER_AES_GCM_128 = 51`，`TLS_CIPHER_AES_GCM_256 = 52`；
@@ -38,7 +39,7 @@ mod imp {
 
     /// `struct tls12_crypto_info_aes_gcm_128`（40 字节）。
     #[repr(C)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "布局与内核结构逐字节对应，字段由构造代码写入")]
     struct Info128 {
         version: u16,
         cipher_type: u16,
@@ -50,7 +51,7 @@ mod imp {
 
     /// `struct tls12_crypto_info_aes_gcm_256`（56 字节）。
     #[repr(C)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "布局与内核结构逐字节对应，字段由构造代码写入")]
     struct Info256 {
         version: u16,
         cipher_type: u16,
