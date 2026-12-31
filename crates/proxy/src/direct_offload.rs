@@ -54,7 +54,11 @@ fn offloadable(ip: IpAddr) -> bool {
             !(v4.is_loopback() || v4.is_unspecified() || v4.is_multicast() || v4.is_link_local())
         }
         IpAddr::V6(v6) => {
-            !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast())
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unicast_link_local()
+                || v6.is_unique_local())
                 && v6
                     .to_ipv4_mapped()
                     .is_none_or(|v4| offloadable(IpAddr::V4(v4)))
@@ -202,8 +206,10 @@ mod tests {
         assert!(offloadable("2001:4860:4860::8888".parse().unwrap()));
         assert!(!offloadable("::1".parse().unwrap()));
         assert!(!offloadable("fe80::1".parse().unwrap()));
-        // IPv4-mapped 的环回同样要挡住
+        assert!(!offloadable("fc00::1".parse().unwrap()));
+        // IPv4-mapped 的环回与链路本地同样要挡住
         assert!(!offloadable("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(!offloadable("::ffff:169.254.1.1".parse().unwrap()));
     }
 
     #[test]
