@@ -50,9 +50,9 @@ pub fn hw_enabled() -> bool {
     !disabled_by_env()
 }
 
-/// 仅关闭 QUIC 头部保护的 SEC 硬件；P0 载荷 AES-GCM、kTLS、DIRECT 不受影响。
+/// HP 默认软件 AES-128-ECB（16 B 单块走 SEC ioctl 反而拖垮 QUIC 握手），仅 `PRISM_SEC_HP_HW=1` 显式开启硬件；P0 GCM/kTLS/DIRECT 仍硬件优先。
 pub fn hp_disabled_by_env() -> bool {
-    disabled_by_env() || truthy("PRISM_NO_HW_HP")
+    disabled_by_env() || truthy("PRISM_NO_HW_HP") || !truthy("PRISM_SEC_HP_HW")
 }
 
 /// 仅关闭 QUIC 载荷 AES-GCM 的 SEC 硬件；HP、kTLS、DIRECT 不受影响。

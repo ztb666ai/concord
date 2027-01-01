@@ -1,4 +1,4 @@
-//! QUIC 头部保护的 AES-128-ECB 单块加密（RFC 9001 §5.4.3）：SEC 硬件优先、真机自检。
+//! QUIC 头部保护的 AES-128-ECB 单块加密（RFC 9001 §5.4.3）：默认软件，SEC 硬件需显式开启并自检。
 //!
 //! ZX279133 SEC 的 `ZX_SEC_ALG_AES_128_ECB = 17` 支持 16 字节分组、零 IV、
 //! 零 tag 的对称加密；因此 QUIC HP 的 16 字节 sample 也能交给硬件算。
@@ -12,8 +12,8 @@
 //! 只有逐字节一致才允许硬件优先。每条新会话的前两次掩码、以及运行中每 1024 次
 //! 抽样掩码再与软件对拍，连续失败即熔断。
 //!
-//! 自检失败或熔断**只禁用 HP 这一条路径**，不会关闭 P0 AES-GCM、kTLS 或 DIRECT；
-//! 调用方（`concord_tls` 的 `SecHpKey`）始终有软件 AES-128-ECB 兜底。
+//! 真机实测：即便每次掩码都与软件逐字节一致，16 B 单块经 SEC ioctl 仍使 QUIC 握手超时，
+//! 故默认关闭 HP 硬件；自检失败/熔断也**只禁用 HP 这一条路径**，不影响 P0 GCM/kTLS/DIRECT。
 
 use std::io;
 use std::sync::Arc;
@@ -55,7 +55,7 @@ const SELFTEST_SAMPLES: usize = 16;
 const FAILURE_TRIP: u32 = 8;
 /// 每多少次成功提交抽样对拍一次软件 AES（1/1024，成本可忽略）。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-const AUDIT_INTERVAL: u64 = 1;
+const AUDIT_INTERVAL: u64 = 1024;
 /// 每条新硬件 HP 密钥的前几次掩码都与软件 AES 对拍，确认该会话密钥本身正确。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const KEY_VERIFY_OPS: u8 = 2;

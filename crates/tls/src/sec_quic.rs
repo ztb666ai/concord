@@ -5,8 +5,8 @@
 //! `quic::Algorithm` 换成 [`SecAlgorithm`]。rustls 的 QUIC 密钥派生
 //! （`Suite::keys` / `Secrets::next_packet_keys`）都经这个 `Algorithm` 取
 //! `PacketKey`，所以初始/握手/1-RTT 的载荷密钥都会经过这里；头部保护（AES-ECB 单块）
-//! 长度、FIPS 标记原样委托给 aws-lc-rs；头部保护（AES-128-ECB 单块）也走
-//! `SecHp`，设备不支持 ECB 时回退内层实现。
+//! 长度、FIPS 标记原样委托给 aws-lc-rs；头部保护默认用内层软件 AES-ECB，
+//! 仅 `PRISM_SEC_HP_HW=1` 时改走 `SecHp`（经真机向量自检）。
 //!
 //! 设备不在（普通主机 / CI）或 `PRISM_NO_HW_SEC=1` 时，`SecAlgorithm` 的
 //! `packet_key` / `header_protection_key` 直接把调用交给内层算法，行为与未打
