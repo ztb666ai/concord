@@ -149,7 +149,11 @@ impl Outbounds {
             // the forwarding path). The dial itself already logs at debug; this covers
             // everything the probe does after the dial.
             Ok(Err(err)) if Instant::now() < deadline => {
-                tracing::debug!("{} delay test of {url} failed: {err}", node.name());
+                tracing::debug!(
+                    "{} delay test of {} failed: {err}",
+                    node.name(),
+                    url.to_string()
+                );
                 (ProbeResult::Failed, Outcome::Failed)
             }
             Ok(Err(_)) | Err(_) => (ProbeResult::Failed, Outcome::TimedOut),
@@ -245,7 +249,7 @@ impl Outbounds {
                     .join(" -> ");
                 tracing::debug!(
                     "{} delay test dial {} through {path} failed: {err}",
-                    leaf.name(),
+                    leaf.info().name,
                     target.address()
                 );
                 self.note_dial_failed(chain, kind, Network::Tcp, &err);
