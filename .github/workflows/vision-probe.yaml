@@ -44,3 +44,8 @@ jobs:
             "${{ github.event.inputs.host }}" \
             "${{ github.event.inputs.sni }}" \
             /etc/ssl/certs/ca-certificates.crt
+
+      - name: Run full outbound probe (real vision path, both TLS engines)
+        shell: bash
+        run: |
+          cargo test --locked -p concord-proxy --lib -- --ignored --nocapture vision_real

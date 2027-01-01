@@ -30,6 +30,8 @@ mod node;
 mod openvpn;
 #[cfg(test)]
 mod outcome_tests;
+#[cfg(test)]
+mod vision_probe_real;
 mod quic;
 mod reject;
 mod rematch;
