@@ -9,7 +9,8 @@
 //! 但 UAPI 16 字节单块路径在真机上输出错误掩码（QUIC 握手会静默超时）。
 //! 因此进程首次启用 HP 硬件前，用 FIPS-197 向量和一组伪随机样点走**与正式
 //! [`SecHp::mask`] 完全相同的 ioctl/arena 路径**与软件 AES-128-ECB 对拍；
-//! 只有逐字节一致才允许硬件优先。运行中再做低频抽样对拍与连续失败熔断。
+//! 只有逐字节一致才允许硬件优先。每条新会话的前两次掩码、以及运行中每 1024 次
+//! 抽样掩码再与软件对拍，连续失败即熔断。
 //!
 //! 自检失败或熔断**只禁用 HP 这一条路径**，不会关闭 P0 AES-GCM、kTLS 或 DIRECT；
 //! 调用方（`concord_tls` 的 `SecHpKey`）始终有软件 AES-128-ECB 兜底。
@@ -55,6 +56,9 @@ const FAILURE_TRIP: u32 = 8;
 /// 每多少次成功提交抽样对拍一次软件 AES（1/1024，成本可忽略）。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const AUDIT_INTERVAL: u64 = 1024;
+/// 每条新硬件 HP 密钥的前几次掩码都与软件 AES 对拍，确认该会话密钥本身正确。
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+const KEY_VERIFY_OPS: u8 = 2;
 
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 static SELFTEST: OnceLock<bool> = OnceLock::new();
@@ -87,7 +91,7 @@ fn ecb_op(sess_id: u32, data_off: u32) -> uapi::ZxOp {
 
 /// 真机 FIPS-197 + 伪随机样点对拍：只有全部逐字节一致才认为 ECB 硬件可用。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-fn selftest(dev: &Device, arena: &Arena) -> Result<(), &'static str> {
+fn selftest(dev: &Device, arena: &Arc<Arena>) -> Result<(), &'static str> {
     if dev.info().alg_mask & (1u64 << uapi::ALG_AES_128_ECB) == 0 {
         return Err("driver alg_mask has no aes-128-ecb");
     }
@@ -151,7 +155,7 @@ fn selftest(dev: &Device, arena: &Arena) -> Result<(), &'static str> {
 
 /// 进程级 HP 硬件开关：首次调用做一次真机自检，之后复用结果。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-pub fn hp_hw_enabled(dev: &Device, arena: &Arena) -> bool {
+pub fn hp_hw_enabled(dev: &Device, arena: &Arc<Arena>) -> bool {
     if TRIPPED.load(Ordering::Relaxed) {
         return false;
     }
@@ -190,6 +194,8 @@ pub struct SecHp {
     arena: Option<Arc<Arena>>,
     #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
     sess_id: Option<u32>,
+    #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+    verify_remaining: AtomicU8,
     soft: Aes128,
 }
 
@@ -218,6 +224,8 @@ impl SecHp {
             arena: Some(arena),
             #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             sess_id,
+            #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+            verify_remaining: AtomicU8::new(if sess_id.is_some() { KEY_VERIFY_OPS } else { 0 }),
             soft,
         })
     }
@@ -234,6 +242,8 @@ impl SecHp {
             arena: None,
             #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
             sess_id: None,
+            #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+            verify_remaining: AtomicU8::new(0),
             soft: Aes128::new(&Key::<Aes128>::from(key16)),
         })
     }
@@ -277,15 +287,19 @@ impl SecHp {
             };
             match op() {
                 Ok(mask) => {
-                    // 低频抽样对拍：抓住"status=0 但掩码静默错误"的硬件故障。
-                    if OPS.fetch_add(1, Ordering::Relaxed) % AUDIT_INTERVAL == 0
-                        && self.soft_mask(&sample16) != mask
-                    {
+                    // 每条新密钥前几次必对拍；之后低频抽样，抓住"status=0 但掩码静默错误"的故障。
+                    let verify = self.verify_remaining.load(Ordering::Relaxed) > 0;
+                    let audit =
+                        !verify && OPS.fetch_add(1, Ordering::Relaxed) % AUDIT_INTERVAL == 0;
+                    if (verify || audit) && self.soft_mask(&sample16) != mask {
                         trip("hardware mask diverged from software AES-128-ECB during audit");
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
                             "SEC HP mask audit mismatch",
                         ));
+                    }
+                    if verify {
+                        self.verify_remaining.fetch_sub(1, Ordering::Relaxed);
                     }
                     FAILURES.store(0, Ordering::Relaxed);
                     return Ok(mask);

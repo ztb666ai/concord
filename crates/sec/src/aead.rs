@@ -253,7 +253,7 @@ static GCM_SELFTEST: OnceLock<bool> = OnceLock::new();
 
 /// 首次使用前走真实 `SecAead::hw` 对拍 NIST 向量，逐字节一致才启用 GCM 硬件。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-pub fn gcm_hw_enabled(dev: &Device, arena: &Arena) -> bool {
+pub fn gcm_hw_enabled(dev: &Device, arena: &Arc<Arena>) -> bool {
     *GCM_SELFTEST.get_or_init(|| match selftest_gcm(dev, arena) {
         Ok(()) => {
             tracing::info!("SEC GCM: AES-128-GCM NIST vector self-test passed, hardware enabled");
@@ -269,12 +269,12 @@ pub fn gcm_hw_enabled(dev: &Device, arena: &Arena) -> bool {
 }
 
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-fn selftest_gcm(dev: &Device, arena: &Arena) -> Result<(), &'static str> {
+fn selftest_gcm(dev: &Device, arena: &Arc<Arena>) -> Result<(), &'static str> {
     if dev.info().alg_mask & (1u64 << uapi::ALG_AES_128_GCM) == 0 {
         return Err("driver alg_mask has no aes-128-gcm");
     }
     let hw = SecAead::new(
-        dev.clone(),
+        arena.device(),
         arena.clone(),
         &GCM_SELFTEST_KEY,
         uapi::MIN_HW_BYTES,
