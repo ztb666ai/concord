@@ -7,6 +7,8 @@
 
 use std::io;
 use std::sync::Arc;
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+use std::sync::OnceLock;
 
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_128_GCM, AES_256_GCM};
 
@@ -226,11 +228,90 @@ pub enum AeadCipher {
     Soft(SoftAead),
 }
 
+/// 真机 AES-128-GCM NIST 向量对拍（密钥 00..0f、nonce 0f×12、AAD c0 00 00 00 01 08、
+/// 明文 c3×128），与 `cryptography` 的 `AESGCM` 逐字节核对过。
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+const GCM_SELFTEST_KEY: [u8; 16] = [
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+    0x0f,
+];
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+const GCM_SELFTEST_NONCE: [u8; uapi::NONCE_LEN] = [0x0f; uapi::NONCE_LEN];
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+const GCM_SELFTEST_AAD: [u8; 6] = [0xc0, 0, 0, 0, 1, 8];
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+const GCM_SELFTEST_CT16: [u8; 16] = [
+    0xb7, 0xc9, 0xbf, 0x81, 0xb4, 0xf3, 0xee, 0xb5, 0xe5, 0xe6, 0x4f, 0xe9, 0x83, 0xb1, 0x2e,
+    0x4b,
+];
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+const GCM_SELFTEST_TAG: [u8; 16] = [
+    0x37, 0x18, 0x04, 0xe5, 0xdd, 0x7f, 0xf8, 0x90, 0x5a, 0xdf, 0x93, 0xd6, 0x31, 0x5c, 0xb0,
+    0xe7,
+];
+
+/// 一次性真机 AES-GCM 自检结果；失败只回退 QUIC 载荷路径，不影响 HP/kTLS。
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+static GCM_SELFTEST: OnceLock<bool> = OnceLock::new();
+
+/// 首次使用前走真实 `SecAead::hw` 对拍 NIST 向量，逐字节一致才启用 GCM 硬件。
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+pub fn gcm_hw_enabled(dev: &Device, arena: &Arena) -> bool {
+    *GCM_SELFTEST.get_or_init(|| match selftest_gcm(dev, arena) {
+        Ok(()) => {
+            tracing::info!("SEC GCM: AES-128-GCM NIST vector self-test passed, hardware enabled");
+            true
+        }
+        Err(reason) => {
+            tracing::warn!(
+                "SEC GCM: NIST vector self-test failed ({reason}); QUIC payload falls back to software AES-GCM"
+            );
+            false
+        }
+    })
+}
+
+#[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+fn selftest_gcm(dev: &Device, arena: &Arena) -> Result<(), &'static str> {
+    if dev.info().alg_mask & (1u64 << uapi::ALG_AES_128_GCM) == 0 {
+        return Err("driver alg_mask has no aes-128-gcm");
+    }
+    let hw = SecAead::new(
+        dev.clone(),
+        arena.clone(),
+        &GCM_SELFTEST_KEY,
+        uapi::MIN_HW_BYTES,
+    )
+    .map_err(|_| "alloc_session(aes-128-gcm) failed")?;
+    let msg = [0xc3u8; 128];
+    let sealed = hw
+        .hw(&GCM_SELFTEST_NONCE, &msg, &GCM_SELFTEST_AAD, uapi::DIR_ENCRYPT)
+        .map_err(|_| "hardware AES-128-GCM seal failed")?;
+    if sealed.len() != msg.len() + uapi::TAG_LEN {
+        return Err("hardware AES-128-GCM seal returned wrong length");
+    }
+    if sealed[..16] != GCM_SELFTEST_CT16 || sealed[msg.len()..] != GCM_SELFTEST_TAG {
+        return Err("hardware AES-128-GCM differs from NIST vector");
+    }
+    let opened = hw
+        .hw(
+            &GCM_SELFTEST_NONCE,
+            &sealed,
+            &GCM_SELFTEST_AAD,
+            uapi::DIR_DECRYPT,
+        )
+        .map_err(|_| "hardware AES-128-GCM open failed")?;
+    if opened != msg {
+        return Err("hardware AES-128-GCM open differs from plaintext");
+    }
+    Ok(())
+}
+
 impl AeadCipher {
-    /// 优先硬件；环境变量关闭、设备不可用或 arena 建不起来时返回软件实现。
+    /// 优先硬件；环境变量关闭、真机向量自检失败、设备不可用或 arena 建不起来时返回软件实现。
     pub fn new(key: &[u8]) -> io::Result<Self> {
         let soft = SoftAead::new(key)?;
-        if crate::hw_enabled() {
+        if crate::gcm_hardware_ready() {
             if let Some(arena) = crate::global_arena() {
                 if let Ok(hw) = SecAead::new(arena.device(), arena.clone(), key, uapi::MIN_HW_BYTES)
                 {

@@ -10,7 +10,10 @@
 //!   aws-lc-rs 软件 AES-GCM，调用方不需要分支；
 //! - 单次载荷小于 [`uapi::MIN_HW_BYTES`] 也走软件（省掉 ioctl + 自旋）；
 //! - 会话槽只有 256 个，其中一半由 mihomo-zte 用；申请失败同样落软件，
-//!   绝不因为硬件不可用而让连接失败。
+//!   绝不因为硬件不可用而让连接失败；
+//! - 每条硬件路径（QUIC 载荷 AES-GCM / QUIC HP AES-128-ECB）在首次使用前做一次
+//!   真机向量对拍自检；某条路径自检失败或运行时熔断时，**只回退该路径**，
+//!   其余硬件路径（含 kTLS、DIRECT）继续保持硬件优先。
 
 pub mod aead;
 pub mod device;
@@ -25,25 +28,72 @@ pub use quic::PacketCipher;
 
 use std::sync::{Arc, OnceLock};
 
+fn truthy(name: &str) -> bool {
+    match std::env::var(name) {
+        Ok(v) => {
+            let v = v.trim().to_ascii_lowercase();
+            v == "1" || v == "true" || v == "yes"
+        }
+        Err(_) => false,
+    }
+}
+
 /// `PRISM_NO_HW_SEC` / `MIHOMO_NO_HW_SEC` / `SINGBOX_NO_HW_SEC` 任一为真即关闭硬件。
 ///
 /// 沿用 prism 已有的变量名（`init.d/prism` 在 `npu_offload=0` 时会导出
 /// `PRISM_NO_HW_SEC=1`），这样前端一个开关就能同时管住三个内核。
 pub fn disabled_by_env() -> bool {
-    fn truthy(name: &str) -> bool {
-        match std::env::var(name) {
-            Ok(v) => {
-                let v = v.trim().to_ascii_lowercase();
-                v == "1" || v == "true" || v == "yes"
-            }
-            Err(_) => false,
-        }
-    }
     truthy("PRISM_NO_HW_SEC") || truthy("MIHOMO_NO_HW_SEC") || truthy("SINGBOX_NO_HW_SEC")
 }
 
 pub fn hw_enabled() -> bool {
     !disabled_by_env()
+}
+
+/// 仅关闭 QUIC 头部保护的 SEC 硬件；P0 载荷 AES-GCM、kTLS、DIRECT 不受影响。
+pub fn hp_disabled_by_env() -> bool {
+    disabled_by_env() || truthy("PRISM_NO_HW_HP")
+}
+
+/// 仅关闭 QUIC 载荷 AES-GCM 的 SEC 硬件；HP、kTLS、DIRECT 不受影响。
+pub fn gcm_disabled_by_env() -> bool {
+    disabled_by_env() || truthy("PRISM_NO_HW_QUIC_GCM")
+}
+
+/// QUIC 头部保护能否走 SEC 硬件（含一次性真机 FIPS-197 向量对拍）。
+pub fn hp_hardware_ready() -> bool {
+    #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+    {
+        if hp_disabled_by_env() {
+            return false;
+        }
+        match (global_device(), global_arena()) {
+            (Some(dev), Some(arena)) => hp::hp_hw_enabled(&dev, &arena),
+            _ => false,
+        }
+    }
+    #[cfg(not(all(feature = "hardware", target_os = "linux", target_arch = "aarch64")))]
+    {
+        false
+    }
+}
+
+/// QUIC 载荷 AES-GCM 能否走 SEC 硬件（含一次性真机 NIST 向量对拍）。
+pub fn gcm_hardware_ready() -> bool {
+    #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
+    {
+        if gcm_disabled_by_env() {
+            return false;
+        }
+        match (global_device(), global_arena()) {
+            (Some(dev), Some(arena)) => aead::gcm_hw_enabled(&dev, &arena),
+            _ => false,
+        }
+    }
+    #[cfg(not(all(feature = "hardware", target_os = "linux", target_arch = "aarch64")))]
+    {
+        false
+    }
 }
 
 static DEVICE: OnceLock<Option<Arc<Device>>> = OnceLock::new();

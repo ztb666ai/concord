@@ -20,6 +20,9 @@ aws-lc-rs = { version = "1.20", default-features = false, features = [
 # `uapi::ZxSessReq` 的 Drop 用它把手里的明文密钥清零。
 zeroize = "1"
 
+# 真机向量自检结果/熔断原因的一次性诊断日志。
+tracing.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 

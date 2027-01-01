@@ -1699,6 +1699,7 @@ dependencies = [
  "aes",
  "aws-lc-rs",
  "libc",
+ "tracing",
  "zeroize",
 ]
 

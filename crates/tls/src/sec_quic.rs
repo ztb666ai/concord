@@ -11,6 +11,10 @@
 //! 设备不在（普通主机 / CI）或 `PRISM_NO_HW_SEC=1` 时，`SecAlgorithm` 的
 //! `packet_key` / `header_protection_key` 直接把调用交给内层算法，行为与未打
 //! 这个模块时逐字节相同——所以可以对 `SecPacketKey` / `SecHpKey` 与内层实现做对拍测试。
+//!
+//! 真机上两条路径各自做一次性向量自检（GCM 用 NIST 向量、HP 用 FIPS-197 向量），
+//! 自检失败或运行时熔断时**只回退该路径**：`packet_key` 与 `header_protection_key`
+//! 的硬件开关互相独立，也互不影响 kTLS / DIRECT。
 
 use concord_sec::{PacketCipher, SecHp};
 use rustls::crypto::cipher::{AeadKey, Iv};
@@ -75,7 +79,7 @@ struct SecAlgorithm {
 
 impl Algorithm for SecAlgorithm {
     fn packet_key(&self, key: AeadKey, iv: Iv) -> Box<dyn PacketKey> {
-        if concord_sec::available()
+        if concord_sec::gcm_hardware_ready()
             && let Some(cipher) = cipher_for(key.as_ref(), iv.as_ref())
         {
             return Box::new(SecPacketKey { cipher });
@@ -84,7 +88,7 @@ impl Algorithm for SecAlgorithm {
     }
 
     fn header_protection_key(&self, key: AeadKey) -> Box<dyn HeaderProtectionKey> {
-        if concord_sec::available()
+        if concord_sec::hp_hardware_ready()
             && let (Some(dev), Some(arena)) =
                 (concord_sec::global_device(), concord_sec::global_arena())
             && let Ok(hp) = SecHp::new(dev, arena, key.as_ref())
