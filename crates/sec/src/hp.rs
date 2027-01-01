@@ -22,7 +22,7 @@ use aes::cipher::{Block, BlockCipherEncrypt, Key, KeyInit};
 use aes::Aes128;
 
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 use std::sync::OnceLock;
 
