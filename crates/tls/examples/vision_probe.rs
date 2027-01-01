@@ -24,7 +24,7 @@ async fn probe(label: &str, host: &str, sni: &str, ca: &[u8], fingerprint: Optio
     println!("== [{label}] server={host}:{PORT} sni={sni} fingerprint={fingerprint:?}");
 
     let started = std::time::Instant::now();
-    let tcp = match TcpStream::connect((host, PORT)).await {
+    let _tcp = match TcpStream::connect((host, PORT)).await {
         Ok(tcp) => {
             println!("   TCP connect ok in {:?}", started.elapsed());
             tcp
@@ -81,27 +81,36 @@ async fn probe(label: &str, host: &str, sni: &str, ca: &[u8], fingerprint: Optio
             return;
         }
     };
+    println!("   negotiated TLS 1.3: {}", conn.is_tls13());
 
-    // Vision servers answer a real VLESS request and close on a bogus one; either
-    // way, observing the first read after the handshake tells us whether the
-    // server keeps talking to this ClientHello.
+    // A VLESS vision server parses the first record as a padded VLESS request and
+    // closes on an invalid UUID. Writing one shows whether the server treats both
+    // ClientHellos the same once data flows inside the tunnel.
     let started = std::time::Instant::now();
+    if let Err(err) = conn.write_all(&[0u8; 22]).await {
+        println!(
+            "   first write FAILED after {:?}: kind={:?} err={err}",
+            started.elapsed(),
+            err.kind()
+        );
+        return;
+    }
     let mut buf = [0u8; 256];
     let read = tokio::time::timeout(Duration::from_secs(6), conn.read(&mut buf)).await;
     match read {
-        Ok(Ok(0)) => println!("   first read: EOF (server closed) after {:?}", started.elapsed()),
+        Ok(Ok(0)) => println!("   read after bogus VLESS header: EOF (server closed) after {:?}", started.elapsed()),
         Ok(Ok(n)) => println!(
-            "   first read: {} bytes after {:?} (head {:02x?})",
+            "   read after bogus VLESS header: {} bytes after {:?} (head {:02x?})",
             n,
             started.elapsed(),
             &buf[..n.min(16)]
         ),
         Ok(Err(err)) => println!(
-            "   first read FAILED after {:?}: kind={:?} err={err}",
+            "   read after bogus VLESS header FAILED after {:?}: kind={:?} err={err}",
             started.elapsed(),
             err.kind()
         ),
-        Err(_) => println!("   first read: no answer within 6s"),
+        Err(_) => println!("   read after bogus VLESS header: no answer within 6s"),
     }
     let _ = conn.shutdown().await;
 }
