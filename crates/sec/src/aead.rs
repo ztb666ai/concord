@@ -232,8 +232,7 @@ pub enum AeadCipher {
 /// 明文 c3×128），与 `cryptography` 的 `AESGCM` 逐字节核对过。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const GCM_SELFTEST_KEY: [u8; 16] = [
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
-    0x0f,
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
 ];
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const GCM_SELFTEST_NONCE: [u8; uapi::NONCE_LEN] = [0x0f; uapi::NONCE_LEN];
@@ -241,13 +240,11 @@ const GCM_SELFTEST_NONCE: [u8; uapi::NONCE_LEN] = [0x0f; uapi::NONCE_LEN];
 const GCM_SELFTEST_AAD: [u8; 6] = [0xc0, 0, 0, 0, 1, 8];
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const GCM_SELFTEST_CT16: [u8; 16] = [
-    0xb7, 0xc9, 0xbf, 0x81, 0xb4, 0xf3, 0xee, 0xb5, 0xe5, 0xe6, 0x4f, 0xe9, 0x83, 0xb1, 0x2e,
-    0x4b,
+    0xb7, 0xc9, 0xbf, 0x81, 0xb4, 0xf3, 0xee, 0xb5, 0xe5, 0xe6, 0x4f, 0xe9, 0x83, 0xb1, 0x2e, 0x4b,
 ];
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const GCM_SELFTEST_TAG: [u8; 16] = [
-    0x37, 0x18, 0x04, 0xe5, 0xdd, 0x7f, 0xf8, 0x90, 0x5a, 0xdf, 0x93, 0xd6, 0x31, 0x5c, 0xb0,
-    0xe7,
+    0x37, 0x18, 0x04, 0xe5, 0xdd, 0x7f, 0xf8, 0x90, 0x5a, 0xdf, 0x93, 0xd6, 0x31, 0x5c, 0xb0, 0xe7,
 ];
 
 /// 一次性真机 AES-GCM 自检结果；失败只回退 QUIC 载荷路径，不影响 HP/kTLS。
@@ -285,7 +282,12 @@ fn selftest_gcm(dev: &Device, arena: &Arena) -> Result<(), &'static str> {
     .map_err(|_| "alloc_session(aes-128-gcm) failed")?;
     let msg = [0xc3u8; 128];
     let sealed = hw
-        .hw(&GCM_SELFTEST_NONCE, &msg, &GCM_SELFTEST_AAD, uapi::DIR_ENCRYPT)
+        .hw(
+            &GCM_SELFTEST_NONCE,
+            &msg,
+            &GCM_SELFTEST_AAD,
+            uapi::DIR_ENCRYPT,
+        )
         .map_err(|_| "hardware AES-128-GCM seal failed")?;
     if sealed.len() != msg.len() + uapi::TAG_LEN {
         return Err("hardware AES-128-GCM seal returned wrong length");
