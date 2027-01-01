@@ -55,7 +55,7 @@ const SELFTEST_SAMPLES: usize = 16;
 const FAILURE_TRIP: u32 = 8;
 /// 每多少次成功提交抽样对拍一次软件 AES（1/1024，成本可忽略）。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
-const AUDIT_INTERVAL: u64 = 1024;
+const AUDIT_INTERVAL: u64 = 1;
 /// 每条新硬件 HP 密钥的前几次掩码都与软件 AES 对拍，确认该会话密钥本身正确。
 #[cfg(all(feature = "hardware", target_os = "linux", target_arch = "aarch64"))]
 const KEY_VERIFY_OPS: u8 = 2;
