@@ -9,6 +9,7 @@
 //! cargo run -p concord-tls --example vision_probe -- <host> <sni> <ca-bundle-path>
 //! ```
 
+use std::str::FromStr;
 use std::time::Duration;
 
 use concord_tls::{ClientFingerprint, TlsConnector, TlsOptions, TrustStore};
