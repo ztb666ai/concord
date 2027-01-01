@@ -144,7 +144,14 @@ impl Outbounds {
                 ProbeResult::Completed { delay, matched },
                 Outcome::Millis(delay),
             ),
-            Ok(Err(_)) if Instant::now() < deadline => (ProbeResult::Failed, Outcome::Failed),
+            // A failure inside the deadline used to vanish here, which left a failed
+            // health check with nothing to go on (the node's own dial logs only run on
+            // the forwarding path). The dial itself already logs at debug; this covers
+            // everything the probe does after the dial.
+            Ok(Err(err)) if Instant::now() < deadline => {
+                tracing::debug!("{} delay test of {url} failed: {err}", node.name());
+                (ProbeResult::Failed, Outcome::Failed)
+            }
             Ok(Err(_)) | Err(_) => (ProbeResult::Failed, Outcome::TimedOut),
         };
         let events = &self.shared.events;
@@ -231,6 +238,16 @@ impl Outbounds {
         let io = match leaf.connect(&cx, &target.address()).await {
             Ok(io) => self.watch_first_write(chain, kind, io),
             Err(err) => {
+                let path = chain
+                    .iter()
+                    .map(|name| name.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(" -> ");
+                tracing::debug!(
+                    "{} delay test dial {} through {path} failed: {err}",
+                    leaf.name(),
+                    target.address()
+                );
                 self.note_dial_failed(chain, kind, Network::Tcp, &err);
                 return Err(err);
             }
