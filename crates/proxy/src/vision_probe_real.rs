@@ -8,7 +8,7 @@
 //! They are `#[ignore]`d so regular CI never touches the network; the probe
 //! workflow runs them with `--ignored --nocapture`.
 
-use std::sync::Arc;
+use std::error::Error as _;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
