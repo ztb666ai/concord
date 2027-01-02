@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use concord_common::serve::HANDSHAKE_TIMEOUT;
 use concord_common::session_slot::SessionSlot;
-use concord_common::{Address, DialCx, IdleConnections, Tasks};
+use concord_common::{DialCx, IdleConnections, Tasks};
 use concord_quic::{Inbox, QuicConn, Sessions, io_error};
 use tokio::task::JoinHandle;
 
@@ -19,7 +19,7 @@ const IDLE_CLOSE: Duration = Duration::from_secs(30 * 60);
 /// Hands the relayed datagrams of one connection to the association they name.
 #[derive(Default)]
 pub(super) struct Hub {
-    sessions: Sessions<Address>,
+    sessions: Sessions,
 }
 
 impl Hub {
@@ -40,7 +40,7 @@ impl Hub {
     }
 
     fn deliver(&self, incoming: Incoming) {
-        self.sessions.deliver(incoming.assoc, incoming.part, Some);
+        self.sessions.deliver(incoming.assoc, incoming.part);
     }
 }
 
@@ -302,6 +302,8 @@ impl Pool {
     reason = "loopback QUIC test for uni-stream packet reading without FIN"
 )]
 mod tests {
+    use concord_common::Address;
+
     use super::*;
 
     #[tokio::test]

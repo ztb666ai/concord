@@ -162,7 +162,7 @@ async fn a_fast_attached_reply_reported_late_cannot_move_the_site() {
     let timed = async |ms| {
         let tap = start();
         connected(&tap);
-        let registration = tunnel.inner().table.register(record(), 0);
+        let registration = tunnel.inner().table.register(record());
         let meter = SmartMeter {
             tracked: registration.tracked(),
             flow: &tap,
@@ -191,7 +191,7 @@ async fn a_fast_attached_reply_reported_late_cannot_move_the_site() {
             let (socket, _peer) = sockets.pop().unwrap();
             let tap = start();
             connected(&tap);
-            let registration = tunnel.inner().table.register(record(), 0);
+            let registration = tunnel.inner().table.register(record());
             let meter = SmartMeter {
                 tracked: registration.tracked(),
                 flow: &tap,
@@ -252,7 +252,7 @@ async fn moves_the_site_after_a_reset(remote_resets: bool) -> bool {
         &[TLS_RECORD],
     );
     let record = crate::tcp::new_record(&flow, &decision, String::new(), None);
-    let registration = tunnel.inner().table.register(record, 0);
+    let registration = tunnel.inner().table.register(record);
     let meter = SmartMeter {
         tracked: registration.tracked(),
         flow: &tap,
@@ -300,7 +300,7 @@ async fn a_download_report_breaks_a_failure_streak_before_the_flow_ends() {
         .unwrap()
         .with_handshake(true);
     let record = crate::tcp::new_record(&flow, &decision, String::new(), None);
-    let registration = tunnel.inner().table.register(record, 0);
+    let registration = tunnel.inner().table.register(record);
     let meter = SmartMeter {
         tracked: registration.tracked(),
         flow: &tap,

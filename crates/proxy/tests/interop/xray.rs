@@ -225,7 +225,6 @@ async fn reality_browser_fingerprints_talk_to_xray() {
                     "client-fingerprint": fingerprint, "encryption": encryption,
                     "reality-opts": {
                         "public-key": REALITY_PUBLIC, "short-id": "0123456789abcdef",
-                        "support-x25519mlkem768": true,
                     },
                 }),
             );
