@@ -8,6 +8,11 @@
 //! They are `#[ignore]`d so regular CI never touches the network; the probe
 //! workflow runs them with `--ignored --nocapture`.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "ignored real-network diagnostic resolves and dials outside the app tunnel"
+)]
+
 use std::error::Error as _;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -17,7 +22,7 @@ use async_trait::async_trait;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use concord_common::{Address, DialCx, DialEnv, HostResolver, Initiator, IpVersion, LookupIps};
+use concord_common::{Address, DialCx, HostResolver, Initiator, IpVersion, LookupIps};
 use concord_config::{Capabilities, parse_proxy};
 use concord_tls::TrustStore;
 
