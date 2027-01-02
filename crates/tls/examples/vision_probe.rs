@@ -10,7 +10,10 @@
 //! ```
 
 // One-off interactive diagnostic: it dials outside the app tunnel on purpose.
-#![allow(clippy::disallowed_methods)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "interactive one-off diagnostic outside the app tunnel"
+)]
 
 use std::str::FromStr;
 use std::time::Duration;
