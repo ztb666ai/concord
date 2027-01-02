@@ -18,7 +18,7 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use concord_common::{Address, DialCx, DialEnv, HostResolver, Initiator, IpVersion, LookupIps};
-use concord_config::{parse_proxy, Capabilities};
+use concord_config::{Capabilities, parse_proxy};
 use concord_tls::TrustStore;
 
 use crate::build_outbound;
@@ -103,7 +103,10 @@ async fn probe(label: &str, fingerprint: Option<&str>) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let cx = DialCx::new(&env, Initiator::Direct, Some(deadline));
     let started = Instant::now();
-    let mut stream = match outbound.connect(&cx, &Address::new("www.gstatic.com", 80)).await {
+    let mut stream = match outbound
+        .connect(&cx, &Address::new("www.gstatic.com", 80))
+        .await
+    {
         Ok(stream) => {
             println!("   vision dial ok in {:?}", started.elapsed());
             stream
@@ -119,7 +122,8 @@ async fn probe(label: &str, fingerprint: Option<&str>) {
             return;
         }
     };
-    let request = b"GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: close\r\n\r\n";
+    let request =
+        b"GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: close\r\n\r\n";
     if let Err(err) = stream.write_all(request).await {
         println!(
             "   request write FAILED after {:?}: kind={:?} err={err}",

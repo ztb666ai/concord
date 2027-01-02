@@ -98,7 +98,10 @@ async fn probe(label: &str, host: &str, sni: &str, ca: &[u8], fingerprint: Optio
     let mut buf = [0u8; 256];
     let read = tokio::time::timeout(Duration::from_secs(6), conn.read(&mut buf)).await;
     match read {
-        Ok(Ok(0)) => println!("   read after bogus VLESS header: EOF (server closed) after {:?}", started.elapsed()),
+        Ok(Ok(0)) => println!(
+            "   read after bogus VLESS header: EOF (server closed) after {:?}",
+            started.elapsed()
+        ),
         Ok(Ok(n)) => println!(
             "   read after bogus VLESS header: {} bytes after {:?} (head {:02x?})",
             n,
@@ -118,13 +121,27 @@ async fn probe(label: &str, host: &str, sni: &str, ca: &[u8], fingerprint: Optio
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut args = std::env::args().skip(1);
-    let host = args.next().expect("usage: vision_probe <host> <sni> <ca-bundle>");
-    let sni = args.next().expect("usage: vision_probe <host> <sni> <ca-bundle>");
-    let ca = std::fs::read(args.next().expect("usage: vision_probe <host> <sni> <ca-bundle>"))
-        .expect("read ca bundle");
+    let host = args
+        .next()
+        .expect("usage: vision_probe <host> <sni> <ca-bundle>");
+    let sni = args
+        .next()
+        .expect("usage: vision_probe <host> <sni> <ca-bundle>");
+    let ca = std::fs::read(
+        args.next()
+            .expect("usage: vision_probe <host> <sni> <ca-bundle>"),
+    )
+    .expect("read ca bundle");
 
     let _ = ClientFingerprint::from_str("chrome"); // fail fast if fingerprints move
 
     probe("rustls (no fingerprint)", &host, &sni, &ca, None).await;
-    probe("boring (chrome fingerprint)", &host, &sni, &ca, Some("chrome")).await;
+    probe(
+        "boring (chrome fingerprint)",
+        &host,
+        &sni,
+        &ca,
+        Some("chrome"),
+    )
+    .await;
 }
